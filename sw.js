@@ -8,7 +8,7 @@
  *  - On activation, old caches are removed.
  *  - Client can post "SKIP_WAITING" to apply a pending update immediately.
  */
-const CACHE_NAME = "habitapp-shell-v3-7-1";
+const CACHE_NAME = "habitapp-shell-v3-7-2";
 const SHELL = [
   "./",
   "./index.html",
