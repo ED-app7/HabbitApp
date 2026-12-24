@@ -66,12 +66,14 @@
   /* habit rows: the whole card is one switch */
   .habits{display:flex;flex-direction:column;gap:8px}
   .habit{position:relative;border-radius:22px;background:var(--card);overflow:hidden;isolation:isolate}
-  .habit::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--h) 26%,var(--card));clip-path:circle(0 at calc(100% - 36px) 38px);transition:clip-path .45s var(--ease)}
-  .habit[data-marked="true"]::before{clip-path:circle(150% at calc(100% - 36px) 38px)}
-  .habit-toggle{display:flex;align-items:center;gap:12px;width:100%;min-height:70px;padding:12px 18px 6px 12px;text-align:left;transition:transform .15s}
+  .habit::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--h) 26%,var(--card));clip-path:circle(0 at calc(100% - 64px) 38px);transition:clip-path .45s var(--ease)}
+  .habit[data-marked="true"]::before{clip-path:circle(150% at calc(100% - 64px) 38px)}
+  .habit-toggle{display:flex;align-items:center;gap:12px;width:100%;min-height:70px;padding:12px 46px 6px 12px;text-align:left;transition:transform .15s}
   .habit-toggle:active{transform:scale(.985)}
   .habit-toggle:focus-visible{outline-offset:-4px;border-radius:22px}
   .em{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;font-size:24px;flex:none;background:var(--soft);background:color-mix(in srgb,var(--h) 38%,var(--card))}
+  .more-btn{position:absolute;top:8px;right:0;width:44px;height:60px;display:grid;place-items:center} .more-btn svg{width:22px;height:22px;fill:var(--muted)}
+  @media (max-width:350px){ .em{width:40px;height:40px;font-size:20px} .habit-toggle{gap:7px} .habit .h-name{font-size:15px;overflow-wrap:anywhere} .habit .tick{width:32px;height:32px} }
   .em.letter{font:700 20px var(--round)}
   .h-txt{flex:1;min-width:0}
   .h-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:17px;line-height:1.25;font-weight:600}
@@ -340,6 +342,13 @@
 
 <dialog id="dlgTrain"><div class="dlg-body" id="trainBody"></div></dialog>
 
+<dialog id="dlgMore"><div class="dlg-body">
+  <p class="dlg-head" id="moreName"></p>
+  <button type="button" class="btn wide" id="moreEdit" style="margin-top:8px">Изменить привычку</button>
+  <button type="button" class="btn wide danger" id="moreDelete" style="margin-top:8px">Удалить привычку</button>
+  <button type="button" class="btn wide" id="moreClose" style="margin-top:16px">Закрыть</button>
+</div></dialog>
+
 <dialog id="dlgDelete"><div class="dlg-body">
   <p class="dlg-head" id="delTitle"></p><p id="delText"></p>
   <p class="small muted" style="margin-top:10px">Если нужна только пауза, уберите привычку в архив: отметки останутся.</p>
@@ -419,7 +428,7 @@
 /* ---------------- constants ---------------- */
 const KEY="habitapp.v1";
 const SCHEMA_VERSION=1;      // data format this app writes (additive fields → no bump)
-const APP_VERSION="3.7.2";   // app build label (for diagnostics only)
+const APP_VERSION="3.8.0";   // app build label (for diagnostics only)
 
 /* ---------------- state ---------------- */
 let DB=null;
@@ -510,7 +519,7 @@ function load(){
   if(!Array.isArray(DB.app_versions_seen)) DB.app_versions_seen=[];
   if(!DB.app_versions_seen.includes(APP_VERSION)){
     try{
-      const bkKey=KEY+".pre_v3_7_2."+Date.now();
+      const bkKey=KEY+".pre_v3_8_0."+Date.now();
       localStorage.setItem(bkKey, raw);
       if(localStorage.getItem(bkKey)!==raw) throw new Error("copy differs from the original");
       DB.app_versions_seen.push(APP_VERSION);
@@ -739,6 +748,7 @@ function habitCard(h){
   el.className="habit"; el.dataset.habitId=h.id;
   el.innerHTML='<button type="button" class="habit-toggle"><span class="em" aria-hidden="true"></span><span class="h-txt"><span class="h-name"></span><span class="progress-stats"></span></span><span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="sr todaystat"></span></button><div class="week" role="group" aria-label="Последние семь дней"></div>';
   el.firstChild.onclick=()=>toggle(habitById(h.id), shownDay());
+  const mb=document.createElement("button"); mb.type="button"; mb.className="more-btn"; mb.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>'; mb.onclick=()=>openMore(habitById(h.id)); el.appendChild(mb);
   const tb=document.createElement("button"); tb.type="button"; tb.className="train-btn"; tb.hidden=true; tb.onclick=()=>openTrain(habitById(h.id)); el.appendChild(tb);
   const w=el.querySelector(".week"); for(let i=0;i<7;i++){ const b=document.createElement("button"); b.type="button"; b.className="wday"; b.innerHTML="<i></i>"; b.onclick=()=>toggle(habitById(h.id), b.dataset.day); w.appendChild(b); }
   return el;
@@ -750,7 +760,7 @@ function patchCard(el, h, day){
   el.dataset.marked=marked?"true":"false";
   el.firstChild.setAttribute("aria-pressed",marked?"true":"false");
   const em=el.querySelector(".em"); em.textContent=icon(h); em.classList.toggle("letter",!h.ext_icon);
-  el.querySelector(".h-name").textContent=h.name;
+  el.querySelector(".h-name").textContent=h.name; el.querySelector(".more-btn").setAttribute("aria-label","Изменить или удалить: "+h.name);
   const v=(k,n,u)=>'<span data-ps="'+k+'"><span class="ps-value">'+n+'</span>'+(u?' <span class="ps-unit">'+u+'</span>':'')+'</span>';
   el.querySelector(".progress-stats").innerHTML="Всего "+v("total-done",wayText(totalDoneFor(h.id)))+(totalDoneFor(h.id)>=HABIT_DAYS?"":" · серия "+v("current-streak",displayStreak(h,today),unit))+'<span class="way" aria-hidden="true"><i style="width:'+Math.min(100,totalDoneFor(h.id)/HABIT_DAYS*100)+'%"></i></span>';
   const tb=el.querySelector(".train-btn"), tr=topicOf(h)==="pe"; tb.hidden=!tr; if(tr) tb.textContent=trainLabel(trainState(h));
@@ -2203,7 +2213,11 @@ $("#hDelete").onclick=()=>askDelete(editingHabit);
 
 /* ---------------- удаление привычки ----------------
    Убирает привычку и все записи о ней. Ключ удалённой привычки запоминается, чтобы перенос из старого трекера её не вернул. */
-let deleting=null;
+let deleting=null, more=null;
+function openMore(h){ if(!h) return; if(!storageUsable){ toast("Сначала восстановите данные","err"); return; } more=h; $("#moreName").textContent=h.name; $("#dlgMore").showModal(); }
+$("#moreClose").onclick=()=>$("#dlgMore").close();
+$("#moreEdit").onclick=()=>{ $("#dlgMore").close(); openHabit(more); };
+$("#moreDelete").onclick=()=>{ $("#dlgMore").close(); askDelete(more); };
 const OF_HABIT=["events","trainings","recommendations","observations","tips","experiments","feedback_shown","milestones_celebrated","pending_milestones","weekly_closed_weeks"];
 function askDelete(h){
   if(!h||!storageUsable) return; deleting=h;
