@@ -419,7 +419,7 @@
 /* ---------------- constants ---------------- */
 const KEY="habitapp.v1";
 const SCHEMA_VERSION=1;      // data format this app writes (additive fields → no bump)
-const APP_VERSION="3.7.0";   // app build label (for diagnostics only)
+const APP_VERSION="3.7.1";   // app build label (for diagnostics only)
 
 /* ---------------- state ---------------- */
 let DB=null;
@@ -510,7 +510,7 @@ function load(){
   if(!Array.isArray(DB.app_versions_seen)) DB.app_versions_seen=[];
   if(!DB.app_versions_seen.includes(APP_VERSION)){
     try{
-      const bkKey=KEY+".pre_v3_7_0."+Date.now();
+      const bkKey=KEY+".pre_v3_7_1."+Date.now();
       localStorage.setItem(bkKey, raw);
       if(localStorage.getItem(bkKey)!==raw) throw new Error("copy differs from the original");
       DB.app_versions_seen.push(APP_VERSION);
@@ -1704,7 +1704,10 @@ const TRAIN_HOW='<details><summary>Как делать обратный кеге
  +'<details><summary>Когда остановиться</summary><p class="fact">Прекратите и обратитесь к урологу, если появились боль в промежности, яичках, при мочеиспускании или эякуляции, кровь, онемение, недержание или ухудшилась эрекция. До начала упражнений на мышцы хорошо один раз показаться урологу или физиотерапевту по тазовому дну: если мышцы уже перенапряжены, им нужнее расслабление, а не нагрузка.</p></details>'
  +'<details><summary>Откуда эта программа</summary><p class="fact">Полный объём взят из протокола испытания NCT05517694: 8 недель, 59 мужчин закончили. По описанию это исследование Erkut и др. (2025). Обе группы делали упражнения для мышц и паузы, одна дополнительно дышала. Время увеличилось в обеих группах: медиана прироста 283 секунды с дыханием и 204 без него.</p><p class="fact">Разница между группами по времени не доказана (P=0,12), а группы без лечения не было. Поэтому это не обещание результата. Через год у группы с дыханием время заметно не снизилось, у второй снизилось.</p><p class="fact">Обратный кегель отдельно при ранней эякуляции не проверяли. Единственная найденная работа, где он назван, давала его вместе с другими упражнениями, и в её данных есть ошибки. Он здесь потому, что учит отпускать мышцы, а это нужно для пауз во время близости. Число повторов и секунды подобраны, а не взяты из исследования.</p><p class="fact">Плавный разгон в первых трёх этапах придуман для осторожности, отдельно его не проверяли. Что лучше в самый острый момент, сжать мышцу или отпустить, исследования не решили. Здесь выбрано отпускание: так учили в работе Lyu и др. (2025), и сжатие ради удержания может мешать.</p><p class="src">Erkut U. и др. (2025). J Sex Med, 22(8), 1422–1429 (прочитаны аннотация и протокол в реестре). Lyu Y. и др. (2025). Sexual Medicine. Техника сжатий: памятка North Bristol NHS Trust, 2024. Техника расслабления: памятки Imperial College Healthcare NHS Trust, 2023, и University Hospitals Plymouth NHS Trust, 2025.</p></details>';
 let trainRun=null;
-function trainStop(){ if(trainRun){ clearTimeout(trainRun.t); if(trainRun.lock) trainRun.lock.release().catch(()=>{}); trainRun=null; } }
+/* Вибрация: одна длинная — вдох или сжать, две короткие — выдох или отпустить, лёгкая — смена дыхания внутри шага. В быстрых повторах сигнал короче секунды. */
+const BUZZ={long:[250],two:[100,80,100],breath:[60],fast:[70],end:[300,150,300]};
+function buzz(p){ if(navigator.vibrate) try{ navigator.vibrate(p); }catch(e){} }
+function trainStop(){ if(trainRun){ buzz(0); clearTimeout(trainRun.t); if(trainRun.lock) trainRun.lock.release().catch(()=>{}); trainRun=null; } }
 function openTrain(h){
   if(!h||!storageUsable) return; trainStop(); const st=trainState(h), s=TRAIN_STAGES[st.stage], b=$("#trainBody"), only=st.stage>0&&!st.strength;
   $("#dlgTrain").style.setProperty("--h",hue(h));
@@ -1712,7 +1715,7 @@ function openTrain(h){
     +(st.pain?'<p class="warn-line">Была боль, поэтому мышцы пока не сжимаем: только дыхание и расслабление. Покажитесь урологу.</p>':"")
     +'<ul class="plan"><li><b>Дыхание:</b> 10 раз, вдох 3 секунды, выдох 7</li>'+(st.strength?'<li><b>Кегель, медленно:</b> '+s.slow+' раз по '+s.hold+' секунд, отдых '+s.rest+'</li><li><b>Кегель, быстро:</b> '+s.fast+' раз</li>':"")+'<li><b>Обратный кегель:</b> '+(st.strength?DROP.after:DROP.only)+' раз, '+(st.pain?"":"слегка сжать на "+DROP.squeeze+" секунды, ")+'опустить вниз на '+DROP.rest+'</li>'+'</ul>'
     +'<p>'+s.pose+(only&&!st.pain?' Сегодня мышцы отдыхают от нагрузки.':"")+'</p>'
-    +'<div class="actions"><button type="button" class="btn" id="trainClose">Закрыть</button><button type="button" class="btn primary" id="trainGo">Начать · '+plural(trainMinutes(st),"минута","минуты","минут")+'</button></div>'
+    +'<div class="actions"><button type="button" class="btn" id="trainClose">Закрыть</button><button type="button" class="btn primary" id="trainGo">Начать · '+plural(trainMinutes(st),"минута","минуты","минут")+'</button></div><p class="small muted" id="trainBuzz">'+(navigator.vibrate?"Вибрация: одна длинная — вдох или сжать, две короткие — выдох или отпустить.":"Этот браузер не поддерживает вибрацию. Смотрите на экран.")+'</p>'
     +(st.pain?'<button type="button" class="btn wide" id="trainResume" style="margin-top:8px">Боли больше нет, вернуть упражнения</button>':"")+TRAIN_HOW;
   $("#trainClose").onclick=()=>$("#dlgTrain").close(); $("#trainGo").onclick=()=>runTrain(h,st);
   if(st.pain) $("#trainResume").onclick=()=>{ DB.trainings.push({id:"w"+uid(),habit_id:h.id,day:todayLocal(),at:nowISO(),kind:"resume"}); save(); openTrain(h); };
@@ -1723,18 +1726,19 @@ function runTrain(h,st){
   if(navigator.wakeLock) navigator.wakeLock.request("screen").then(l=>{ if(trainRun===run) run.lock=l; else l.release(); }).catch(()=>{});
   b.innerHTML='<p class="small muted tr-part" id="trPart"></p><div class="tr-ball" id="trBall"><i></i><b id="trSec"></b></div><p class="tr-word" id="trWord" aria-live="polite"></p><p class="tr-cue" id="trCue"></p><p class="tr-breath" id="trBreath"></p><div class="way tr-way" aria-hidden="true"><i id="trWay"></i></div><p class="small muted tr-next" id="trNext"></p><div class="actions"><button type="button" class="btn" id="trStop">Прервать</button><button type="button" class="btn primary" id="trPause">Пауза</button></div>';
   $("#dlgTrain").scrollTop=0;
-  const show=()=>{ const x=steps[run.i]; $("#trPart").textContent=x.part+" · "+x.i+" из "+x.of; $("#trWord").textContent=x.word; $("#trCue").textContent=x.cue; const nx=steps[run.i+1]; $("#trNext").textContent=nx?"Дальше: "+nx.word.toLowerCase()+", "+nx.sec+" с":"Последний шаг"; const f=$("#trBall"); f.dataset.k=x.k; f.style.setProperty("--sec",Math.max(.4,x.sec)+"s"); if(navigator.vibrate) try{ navigator.vibrate(x.k==="in"||x.k==="squeeze"?40:20); }catch(e){} };
+  const show=()=>{ const x=steps[run.i]; $("#trPart").textContent=x.part+" · "+x.i+" из "+x.of; $("#trWord").textContent=x.word; $("#trCue").textContent=x.cue; const nx=steps[run.i+1]; $("#trNext").textContent=nx?"Дальше: "+nx.word.toLowerCase()+", "+nx.sec+" с":"Последний шаг"; const f=$("#trBall"); f.dataset.k=x.k; f.style.setProperty("--sec",Math.max(.4,x.sec)+"s"); run.br=""; buzz(x.sec<2?BUZZ.fast:x.k==="in"||x.k==="squeeze"?BUZZ.long:BUZZ.two); };
   const tick=()=>{ if(trainRun!==run||run.pause) return; if(!run.left){ if(run.i>=steps.length){ finishTrain(h,st); return; } run.left=steps[run.i].sec; show(); }
     $("#trSec").textContent=run.left; const x=steps[run.i]; let gone=x.sec-run.left, br="";
     if(x.breath) for(const [w,n] of x.breath){ if(gone<n){ br=w; break; } gone-=n; }
+    if(run.br&&br&&br!==run.br) buzz(BUZZ.breath); run.br=br;
     $("#trBreath").textContent=br?"Дыхание: "+br:""; $("#trWay").style.width=(run.done++/total*100)+"%"; run.t=setTimeout(()=>{ if(trainRun!==run||run.pause) return; run.left--; if(!run.left) run.i++; tick(); },TRAIN_TICK.ms); };
-  const pause=v=>{ if(trainRun!==run||run.pause===v) return; run.pause=v; clearTimeout(run.t); $("#trPause").textContent=v?"Продолжить":"Пауза"; $("#trBall").classList.toggle("still",v); if(!v) tick(); };
+  const pause=v=>{ if(trainRun!==run||run.pause===v) return; run.pause=v; clearTimeout(run.t); if(v) buzz(0); $("#trPause").textContent=v?"Продолжить":"Пауза"; $("#trBall").classList.toggle("still",v); if(!v) tick(); };
   run.setPause=pause; $("#trPause").onclick=()=>pause(!run.pause); $("#trStop").onclick=()=>{ trainStop(); openTrain(h); };
   tick();
 }
 const TRAIN_TICK={ms:1000};
 function finishTrain(h,st){
-  trainStop(); if(!habitById(h.id)) return; const day=todayLocal(), rec={id:"w"+uid(),habit_id:h.id,day,at:nowISO(),kind:"session",stage:st.stage+1,strength:!!st.strength,pain:false};
+  trainStop(); if(!habitById(h.id)) return; buzz(BUZZ.end); const day=todayLocal(), rec={id:"w"+uid(),habit_id:h.id,day,at:nowISO(),kind:"session",stage:st.stage+1,strength:!!st.strength,pain:false};
   DB.trainings.push(rec); if(!isDayMarked(h.id,day)) toggle(h,day); else { save(); render({keepHint:true}); }
   const now=trainState(h), b=$("#trainBody"), up=now.stage>st.stage;
   b.innerHTML='<p class="dlg-head">Готово</p><p>'+(now.today>=2?"Обе тренировки сегодня сделаны.":"День отмечен. Вторую такую же можно сделать позже сегодня, это по желанию.")+'</p>'
