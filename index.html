@@ -39,7 +39,7 @@
   :focus-visible{outline:3px solid #5b7cff;outline-offset:2px}
   .btn{min-height:48px;padding:0 20px;border-radius:24px;background:var(--soft);font-weight:600}
   .btn.primary{background:var(--accent);color:var(--accent-ink)}
-  .btn.danger{color:var(--danger)}
+  .btn.danger,.menu-list .btn-del{color:var(--danger)}
   .btn.wide{width:100%}
   .btn:active,.chip:active,.iconbtn:active{transform:scale(.97)}
   .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -216,7 +216,6 @@
   #statBreak{margin-top:10px} .change{margin:0 4px 12px}
   .rec-link{display:block;width:100%;text-align:left} .rec-link b,.rec-link span{display:block}
   .kb{padding:10px 0;border-top:1px solid var(--line)}
-  .toast:has(.more){flex-wrap:wrap} .toast:has(.more) .body{flex:1 0 100%}
   .toast.tip{display:block;font-weight:400;padding:12px 14px 12px;border-radius:26px;background:var(--card);color:var(--ink);max-height:min(72dvh,560px);overflow:auto;overscroll-behavior:contain;box-shadow:0 14px 44px rgba(10,14,25,.34),inset 0 0 0 1px color-mix(in srgb,var(--ink) 10%,transparent)}
   .tip-top{display:flex;align-items:center;gap:10px} .tip-top .body{flex:1;min-width:0} .tip-top b{font-size:14px} .toast.tip .tip-top .d{display:none}
   .tip-ok{width:28px;height:28px;border-radius:50%;background:var(--h);display:grid;place-items:center;flex:none} .tip-ok svg{width:17px;height:17px;fill:none;stroke:var(--onhue);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
@@ -226,7 +225,7 @@
   .tip-main h3,.tip-row h3{font-size:18px;line-height:1.25;margin:0 0 4px} .tip[data-type=science] h3{font-size:16px;line-height:1.3} .tip-main p,.tip-row p{font-weight:400;font-size:15px;line-height:1.4;margin:0} .tip-main .steps,.tip-row .steps{font-weight:400;font-size:15px;margin-top:8px}
   .tip-why{margin-top:10px;padding:10px 12px;border-radius:16px;background:var(--bg);font-size:14px} .tip-why p{font-size:14px} .tip-why details{margin-top:6px}
   .tip-act{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px} .toast.tip .tip-act button{flex:1 1 auto;border-radius:15px;background:var(--bg);color:var(--ink);font-size:14px;padding:0 10px} .toast.tip .tip-act .primary{background:var(--accent);color:var(--accent-ink);font-size:15px;flex-grow:2}
-  .toast.tip:has(.more) .body{flex:1}
+  .tip-src{margin-top:8px!important;font-size:13px!important;color:var(--muted)}
   body.has-tip #view-home{padding-bottom:300px}
   .tip-row{padding:14px 0;border-top:1px solid var(--line)} .tip-row .btn{margin-top:10px} .tips-today summary{font-weight:600}
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -277,6 +276,7 @@
       <div class="menu-list">
         <button class="btn-edit" id="btnEditHabit">Изменить привычку</button>
         <button class="btn-hist" id="btnHistHabit">Журнал отметок</button>
+        <button class="btn-del" id="btnDelHabit">Удалить привычку</button>
       </div>
     </div>
     <div id="statEmpty" class="empty" hidden><h2>Пока пусто</h2><p>Добавьте привычку, и здесь появится её история.</p></div>
@@ -324,10 +324,17 @@
     <label for="hMilestones">Свои цели по серии, через запятую</label><input type="text" id="hMilestones" inputmode="text" placeholder="Например: 7, 30">
     <label for="hTopic">Тема для научных советов</label><select id="hTopic"></select>
     <label for="hNote">Заметка</label><input type="text" id="hNote" maxlength="200">
-    <button type="button" class="btn wide danger" id="hArchiveToggle" style="margin-top:16px;display:none">В архив</button>
+    <button type="button" class="btn wide" id="hArchiveToggle" style="margin-top:16px;display:none">В архив</button>
   </details>
+  <button type="button" class="btn wide danger" id="hDelete" style="margin-top:16px" hidden>Удалить привычку</button>
   <div class="actions"><button type="button" class="btn" id="hCancel">Отмена</button><button type="submit" class="btn primary" id="hSave">Сохранить</button></div>
 </form></dialog>
+
+<dialog id="dlgDelete"><div class="dlg-body">
+  <p class="dlg-head" id="delTitle"></p><p id="delText"></p>
+  <p class="small muted" style="margin-top:10px">Если нужна только пауза, уберите привычку в архив: отметки останутся.</p>
+  <div class="actions"><button type="button" class="btn" data-close>Отмена</button><button type="button" class="btn danger" id="delYes">Удалить</button></div>
+</div></dialog>
 
 <dialog id="dlgTry"><form method="dialog" class="dlg-body" id="formTry"><div id="tryBody"></div>
   <label for="tryPlan">Как это будет у вас</label><input type="text" id="tryPlan" maxlength="160" required autocomplete="off">
@@ -402,7 +409,7 @@
 /* ---------------- constants ---------------- */
 const KEY="habitapp.v1";
 const SCHEMA_VERSION=1;      // data format this app writes (additive fields → no bump)
-const APP_VERSION="3.4.1";   // app build label (for diagnostics only)
+const APP_VERSION="3.5.0";   // app build label (for diagnostics only)
 
 /* ---------------- state ---------------- */
 let DB=null;
@@ -493,7 +500,7 @@ function load(){
   if(!Array.isArray(DB.app_versions_seen)) DB.app_versions_seen=[];
   if(!DB.app_versions_seen.includes(APP_VERSION)){
     try{
-      const bkKey=KEY+".pre_v3_4_1."+Date.now();
+      const bkKey=KEY+".pre_v3_5_0."+Date.now();
       localStorage.setItem(bkKey, raw);
       if(localStorage.getItem(bkKey)!==raw) throw new Error("copy differs from the original");
       DB.app_versions_seen.push(APP_VERSION);
@@ -819,7 +826,6 @@ function respond(r, h, action, fn){
   el.innerHTML='<div class="body"><b></b><div class="d"></div></div><button type="button"></button>';
   el.querySelector("b").textContent=r.title; el.querySelector(".d").textContent=r.text;
   const b=el.querySelector("button"); b.textContent=action; b.onclick=()=>{ el.remove(); fn(); };
-  if(topic(h)&&action==="Отменить"){ const o=document.createElement("button"); o.type="button"; o.className="more"; o.textContent="Детали"; o.onclick=()=>{ el.remove(); openObs(h,shownDay()); }; el.insertBefore(o,b); }
   stack.appendChild(el); setTimeout(()=>el.remove(),6000);
 }
 
@@ -1635,13 +1641,14 @@ function ensureHabit13(){
 
 /* ================= Сообщение после отметки =================
  * Каждая отметка за сегодня или вчера приносит одно сообщение об этой привычке. Источники по убыванию близости:
- * идущая проба, совет без ответа из раздела «Рекомендации», новый кандидат из тех же правил, свежий факт из записей.
+ * совет без ответа из раздела «Рекомендации», новый кандидат из тех же правил, ободрение или свежий факт из записей.
+ * Выбирать ничего не нужно: каждая новая отметка сама приносит следующее сообщение.
  * DB.tips — журнал показанного (дополнительное поле). Полный текст хранится за сегодня, дальше остаётся короткая запись для запрета повторов.
- * Совет попадает в «Рекомендации» только после «Попробую». */
-const TIP_LOG_DAYS=60, FACT_DAYS={"F-BACK":5,"F-RECORD":5,"F-MONTH":7,"F-SHARE":14,"F-DOW":14,"F-TIME":14,"F-STEADY":14}, TIP_KNOWN_DAYS=56;
+ * В раздел «Рекомендации» совет попадает только после «Попробую» там же. */
+const TIP_LOG_DAYS=60, FACT_DAYS={"F-BACK":5,"F-RECORD":5,"F-MONTH":7,"F-SHARE":14,"F-DOW":14,"F-TIME":14,"F-STEADY":14,"E-STREAK":14,"E-UP":14,"E-HARD":14,"E-LONG":28,"E-STEP":14}, TIP_KNOWN_DAYS=56;
 /* Эти правила ждут решения по итогам научной ревизии: после отметки они не показываются. */
 const TIP_HOLD=new Set(["R-DIARYGAP","R-CAFFEINE","R-WAKEFIX","S-0334","S-0333","S-0165","S-0169","S-0172","S-0143","S-0222","S-0078","S-0080","S-0089"]);
-const TIP_WEIGHT={recommendation:.35,practice:.35,analysis:.15,support:.1,science:.1,observation:0};
+const TIP_WEIGHT={recommendation:.35,practice:.35,analysis:.15,support:.3,science:.35,observation:0}, SUPPORT_PER_DAY=3;
 const MONTH_IN=["январе","феврале","марте","апреле","мае","июне","июле","августе","сентябре","октябре","ноябре","декабре"];
 function tips(){ return DB&&Array.isArray(DB.tips)?DB.tips:[]; }
 function tipSecret(t){ return !t.fact&&["sd","pe"].includes(topicOf(habitById(t.habit_id))); }   // на главном экране без подробностей
@@ -1649,6 +1656,11 @@ function tipSecret(t){ return !t.fact&&["sd","pe"].includes(topicOf(habitById(t.
 const FACTS=[
  ["F-START","observation",(c,h,s)=>s.total<3&&{t:"Приложение учится на ваших отметках",x:"Примерно через неделю записей здесь появятся наблюдения и советы именно по этой привычке.",b:"Пока отметок: "+s.total+".",score:.9}],
  ["F-BACK","support",(c,h,s)=>s.gap>=2&&{t:"Навёрстывать ничего не нужно",x:"Прежние отметки на месте. Завтра обычный порядок, без двойной нормы.",b:"Перед этой отметкой "+plural(s.gap,"день","дня","дней")+" без записей.",score:1.4}],
+ ["E-STREAK","support",(c,h,s)=>c.daily&&s.streak>=3&&{t:plural(s.streak,"день","дня","дней")+" подряд. Хорошая работа",x:"Ровность складывается из обычных дней, и сегодня вы добавили ещё один.",b:"Серия по вашим отметкам.",score:.5}],
+ ["E-UP","support",c=>c.known&&c.p14.marked>0&&c.l14.marked-c.p14.marked>=2&&{t:"У вас получается чаще, чем раньше",x:"За последние 14 дней с записями "+plural(c.l14.marked,"отметка","отметки","отметок")+", за предыдущие было "+c.p14.marked+". Продолжайте в том же темпе.",b:"Сравнение двух соседних отрезков.",score:.6}],
+ ["E-HARD","support",(c,h,s)=>s.total>=5&&c.l14.scheduled>=10&&c.rate<.5&&{t:"Сегодня получилось, и это важно",x:"Эта привычка даётся вам труднее, тем ценнее сегодняшняя отметка.",b:"За 14 дней с записями отмечено "+of(c.l14)+".",score:.5}],
+ ["E-LONG","support",(c,h,s)=>s.total>=15&&daysBetween(s.first,todayLocal())>=30&&{t:"Вы не бросили",x:"С первой отметки прошло "+plural(daysBetween(s.first,todayLocal()),"день","дня","дней")+", и вы по-прежнему с этой привычкой.",b:"Первая отметка "+dayGen(s.first)+".",score:.4}],
+ ["E-STEP","support",(c,h,s)=>s.total>=3&&{t:"Ещё один шаг сделан",x:"Всего у вас "+plural(s.total,"отметка","отметки","отметок")+". Они останутся, даже если какой-то день выпадет.",b:"Считаются все дни, которые вы отметили.",score:.3}],
  ["F-ROUND","observation",(c,h,s)=>[10,25,50,75,100,150,200,250,300,365,400,500].includes(s.total)&&{t:"Это уже "+s.total+"-я отметка",x:"Первая была "+dayGen(s.first)+".",b:"Считаются все дни, которые вы отметили.",score:1.1}],
  ["F-RECORD","observation",(c,h,s)=>c.daily&&s.streak>=2&&s.best-s.streak>=1&&s.best-s.streak<=5&&{t:"До вашей самой длинной серии "+plural(s.best-s.streak,"день","дня","дней"),x:"Сейчас "+s.streak+" подряд, самая длинная была "+s.best+".",b:"Сравнение со всеми сериями с "+dayGen(c.start)+".",score:.5}],
  ["F-MONTH","observation",(c,h,s)=>{ const t=todayLocal(), d=Number(t.slice(8)), a=t.slice(0,8)+"01", p=addDaysISO(a,-1).slice(0,8)+"01"; if(d<5||d>28||c.start>p) return null;
@@ -1676,12 +1688,11 @@ function tipPool(h, moment){
   const c=habitContext(h), days=activeCompletionsFor(h.id).filter(e=>e.status!=="missed"&&e.status!=="unknown").map(e=>e.performed_on).sort();
   const s={total:totalDoneFor(h.id),streak:displayStreak(h,todayLocal()),best:longestStreakFor(h),gap:(moment&&moment.gap)||0,first:days[0]||todayLocal()}, log=tips(), age=x=>daysBetween(x.day,todayLocal()), out=[];
   const mine=log.filter(x=>x.habit_id===h.id&&x.seen), had=(id,n)=>mine.some(x=>x.template_id===id&&age(x)<n);
-  const spoken=log.filter(t=>t.seen), calm=!spoken.some(t=>t.type==="support"&&age(t)<1);
-  /* Не звучало ли это недавно у другой привычки: тот же совет — 3 дня, та же находка — 7, знание — 8 недель, поддержка — раз в день. */
+  const spoken=log.filter(t=>t.seen), calm=spoken.filter(t=>t.type==="support"&&age(t)<1).length<SUPPORT_PER_DAY;
+  /* Не звучало ли это недавно у другой привычки: тот же совет — 3 дня, та же находка — 7, знание — 8 недель, поддержка — до трёх раз в день. */
   const fresh=k=>{ const main=k.finding_ids[0];
     return !spoken.some(t=>t.template_id===k.template_id&&t.habit_id!==h.id&&age(t)<3)&&!(main&&spoken.some(t=>t.finding===main&&(k.type==="science"||t.template_id!==k.template_id)&&age(t)<(k.type==="science"?TIP_KNOWN_DAYS:FINDING_DAYS)))&&(k.type!=="support"||calm); };
   const x=activeTrial(h.id);
-  if(x&&!(x.status!=="awaiting"&&x.applied_days.includes(todayLocal()))&&!had("trial:"+x.id,1)) out.push({...x,template_id:"trial:"+x.id,rec_id:x.id,live:true,title:x.status==="awaiting"?"Две недели прошли. Помогло?":"Сегодня применяли? «"+x.title+"»",text:x.status==="awaiting"?"Вы пробовали: «"+x.title+"».":x.plan||x.text,steps:null,score:3});
   recs().forEach(r=>{ if(r.habit_id===h.id&&OPEN_ST.includes(r.status)&&!r.closed_at&&!TIP_HOLD.has(r.template_id)&&!had(r.template_id,TEMPLATE_DAYS)&&fresh(r)) out.push({...r,rec_id:r.id,score:.8}); });
   candidates(h.id).forEach(k=>{
     if(TIP_HOLD.has(k.template_id)||had(k.template_id,TEMPLATE_DAYS)||out.some(o=>o.semantic_key===k.semantic_key)||!repeatCheck(k,true).ok) return;
@@ -1690,19 +1701,20 @@ function tipPool(h, moment){
   if(c.l14.scheduled>=10&&c.rate>=.7&&!x&&!recs().some(r=>r.habit_id===h.id&&isTrial(r)&&r.status==="deferred")) KEEPERS.forEach(([id,type,action,fn])=>{ const m=fn(c); if(!m||had(id,TEMPLATE_DAYS)) return;
     const k={habit_id:h.id,type,template_id:id,action,semantic_key:h.id+"|"+action,cause:"keep",leads:null,finding_ids:[],limit_ids:[],title:m.t,text:m.x||"",steps:m.steps||null,ask:m.ask,basis:{text:"За 14 дней с записями отмечено "+of(c.l14)+".",more:null,signature:"ok",adapted_from:null},score:m.score};
     if(repeatCheck(k,true).ok&&fresh(k)) out.push(k); });
-  FACTS.forEach(([id,type,fn])=>{ if(had(id,FACT_DAYS[id]||1)||(type==="support"&&!calm)) return; const m=fn(c,h,s);
+  FACTS.forEach(([id,type,fn])=>{ if(had(id,FACT_DAYS[id]||1)||(type==="support"&&!calm)||(type==="support"&&spoken.some(t=>t.template_id===id&&age(t)<2))) return; const m=fn(c,h,s);   // одно и то же ободрение не звучит у разных привычек подряд
+   
     if(m) out.push({habit_id:h.id,type,template_id:id,action:id,semantic_key:h.id+"|"+id,cause:"fact",finding_ids:[],limit_ids:[],title:m.t,text:m.x,steps:null,ask:null,basis:{text:m.b,more:null,signature:"",adapted_from:null},fact:true,score:m.score}); });
   /* Типы чередуются: то, что звучало только что, уступает место другому. */
   const recent=log.filter(t=>t.seen).slice(-6), last=mine[mine.length-1];
   out.forEach(o=>{ if(!o.live) o.score+=TIP_WEIGHT[o.type]-.22*recent.filter(t=>t.type===o.type).length-(last&&last.type===o.type?.3:0); });
   return out.sort((a,b)=>b.score-a.score);
 }
-/* next — человек нажал «Другое». Иначе повторное нажатие в тот же день показывает то же сообщение. */
-function tipFor(h, day, moment, next){
+/* Каждая отметка приносит следующее сообщение. Прежнее остаётся, если личный текст ещё не открыт или нового нет. */
+function tipFor(h, day, moment){
   const today=todayLocal(); if(!h||daysBetween(day,today)>1) return null;
-  const mine=tips().filter(t=>t.habit_id===h.id&&t.day===today&&t.title), cur=mine[mine.length-1];
-  if(cur&&!next){ const r=cur.rec_id&&recById(cur.rec_id); if(!cur.answered&&!(r&&(r.closed_at||(cur.live?r.applied_days.includes(today):!OPEN_ST.includes(r.status))))) return cur; }
-  const pick=tipPool(h,moment)[0]; if(!pick) return null;
+  const mine=tips().filter(t=>t.habit_id===h.id&&t.day===today&&t.title&&!t.live), cur=mine[mine.length-1]||null;
+  if(cur&&!cur.seen) return cur;
+  const pick=tipPool(h,moment)[0]; if(!pick) return cur;
   const {score,...p}=pick, t={id:"t"+uid(),at:nowISO(),day:today,habit_id:h.id,type:p.type,template_id:p.template_id,action:p.action,semantic_key:p.semantic_key,cause:p.cause,leads:p.leads||null,finding:p.finding_ids[0]||null,finding_ids:p.finding_ids,limit_ids:p.limit_ids||[],
     title:p.title,text:p.text||"",steps:p.steps||null,ask:p.ask||null,basis:p.basis,rec_id:p.rec_id||null,live:!!p.live,fact:!!p.fact,seen:true,answered:false};
   if(tipSecret(t)) t.seen=false;                     // пока текст не открыт, он не считается показанным
@@ -1718,7 +1730,8 @@ function tipTry(t){
   save(); openTry(r);
 }
 function tipContent(t){ return '<h3>'+escHtml(t.title)+'</h3>'+(t.text?'<p>'+escHtml(t.text)+'</p>':"")+(t.steps?'<ol class="steps">'+t.steps.map(x=>'<li>'+escHtml(x)+'</li>').join("")+'</ol>':""); }
-function tipWhy(t){ const b=t.basis||{}; return '<p>'+escHtml([b.adapted_from&&b.adapted_from.text,b.text,b.more].filter(Boolean).join(" "))+'</p>'+(t.fact?"":scienceBlock(t)); }
+/* Одна строка об источнике. Полное описание работы есть в разделе «Рекомендации». */
+function tipSource(t){ const k=!t.fact&&KB[(t.finding_ids||[])[0]]; return k?'<p class="tip-src">'+escHtml(k.src.replace(/\s*doi:.*$/i,"").replace(/[.\s]+$/,""))+'. Надёжность: '+escHtml(k.conf)+'.</p>':""; }
 /* Карточка внизу экрана. Не двигает список, закрывается крестиком, следующей отметкой, прокруткой или сменой раздела. */
 function respondTip(said, t, h, day, undo){
   const stack=$("#toastStack"); stack.innerHTML=""; document.body.classList.add("has-tip");
@@ -1732,17 +1745,8 @@ function respondTip(said, t, h, day, undo){
   const main=el.querySelector(".tip-main");
   const draw=t=>{
     const hide=tipSecret(t)&&!t.seen; el.dataset.type=t.type; el.dataset.tip=t.template_id;
-    main.innerHTML='<div class="tip-head">'+typeTag(t)+'<span>'+escHtml(h.name)+'</span></div>'+(hide?'<h3>Есть сообщение</h3><p>Текст скрыт, чтобы его не увидели случайно.</p>':tipContent(t))+'<div class="tip-why" hidden></div><div class="tip-act"></div>';
-    const act=main.querySelector(".tip-act"), why=main.querySelector(".tip-why"), btn=(cls,text,fn)=>{ const b=document.createElement("button"); b.type="button"; b.className=cls; b.textContent=text; b.onclick=fn; act.appendChild(b); return b; };
-    if(hide){ btn("primary show","Показать",()=>{ t.seen=true; save(); draw(t); }); }
-    else{
-      const r=t.rec_id&&recById(t.rec_id);
-      if(t.live) btn("primary",r.status==="awaiting"?"Подвести итог":"Применил сегодня",()=>{ t.answered=true; close(); if(r.status==="awaiting") openReview(r); else markApplied(r); });
-      else if(isTrial(t)) btn("primary","Попробую",()=>{ t.answered=true; close(); tipTry(t); });
-      const w=btn("why-btn",t.fact?"Откуда это":"Почему",()=>{ why.hidden=!why.hidden; w.setAttribute("aria-expanded",String(!why.hidden)); }); w.setAttribute("aria-expanded","false"); why.innerHTML=t.live?'<p>Проба идёт с '+dayGen(t.live&&r.started_on||todayLocal())+'. Итог подведём через две недели после начала.</p>':tipWhy(t);
-      btn("next","Другое",()=>{ const n=tipFor(h,day,null,true); if(n){ save(); draw(n); } else { main.innerHTML='<h3>На сегодня по этой привычке всё</h3><p>Новое появится вместе с новыми записями.</p>'; } });
-    }
-    if(topic(h)) btn("more","Детали",()=>{ close(); openObs(h,day); });
+    main.innerHTML='<div class="tip-head">'+typeTag(t)+'<span>'+escHtml(h.name)+'</span></div>'+(hide?'<h3>Есть сообщение</h3><p>Текст скрыт, чтобы его не увидели случайно.</p><div class="tip-act"><button type="button" class="primary show">Показать</button></div>':tipContent(t)+tipSource(t));
+    if(hide) main.querySelector(".show").onclick=()=>{ t.seen=true; save(); draw(t); };
   };
   draw(t); stack.appendChild(el);
 }
@@ -2022,7 +2026,7 @@ function renderCalendar(h){
 }
 function shiftMonth(n){ const d=new Date(calMonth.y,calMonth.m+n,1); calMonth={y:d.getFullYear(),m:d.getMonth()}; renderCalendar(statHabit()); }
 $("#calPrev").onclick=()=>shiftMonth(-1); $("#calNext").onclick=()=>shiftMonth(1);
-$("#btnEditHabit").onclick=()=>openHabit(statHabit()); $("#btnHistHabit").onclick=()=>openHist(statHabit());
+$("#btnEditHabit").onclick=()=>openHabit(statHabit()); $("#btnHistHabit").onclick=()=>openHist(statHabit()); $("#btnDelHabit").onclick=()=>askDelete(statHabit());
 
 function longestStreakFor(h){
   const comps=habitCompletions(h.id); if(!comps.length) return 0;
@@ -2070,10 +2074,44 @@ function openHabit(h){
   pick($("#hIcons"),(form.icon&&!ICONS.includes(form.icon)?[form.icon]:[]).concat(ICONS).map(i=>[i,i]),v=>form.icon===v,v=>{ form.icon=form.icon===v?"":v; });
   pick($("#hColors"),HUES.map(c=>[c,"",c]),v=>form.color===v,v=>{ form.color=v; });
   const a=$("#hArchiveToggle"); a.style.display=h?"":"none"; a.textContent=h&&h.archived?"Вернуть из архива":"Убрать в архив";
+  $("#hDelete").hidden=!h;
   dlgHabit.querySelector("details").open=false; dlgHabit.showModal(); dlgHabit.scrollTop=0;
   if(h) document.activeElement.blur();   // при изменении клавиатура не открывается сама
 }
 $("#hCancel").onclick=()=>dlgHabit.close();
+$("#hDelete").onclick=()=>askDelete(editingHabit);
+
+/* ---------------- удаление привычки ----------------
+   Убирает привычку и все записи о ней. Ключ удалённой привычки запоминается, чтобы перенос из старого трекера её не вернул. */
+let deleting=null;
+const OF_HABIT=["events","recommendations","observations","tips","experiments","feedback_shown","milestones_celebrated","pending_milestones","weekly_closed_weeks"];
+function askDelete(h){
+  if(!h||!storageUsable) return; deleting=h;
+  $("#delTitle").textContent="Удалить «"+h.name+"»?";
+  $("#delText").textContent="Вместе с привычкой удалятся её отметки ("+activeCompletionsFor(h.id).length+"), записи и советы. Сразу после удаления его можно отменить, позже вернуть получится только из сохранённой копии.";
+  $("#dlgDelete").showModal();
+}
+function deleteHabit(h){
+  const before=JSON.stringify(DB), mine=x=>x&&x.habit_id===h.id;
+  DB.deleted_keys=[...new Set([...(Array.isArray(DB.deleted_keys)?DB.deleted_keys:[]),hkey(h)])];
+  DB.habits=DB.habits.filter(x=>x.id!==h.id);
+  OF_HABIT.forEach(k=>{ if(Array.isArray(DB[k])) DB[k]=DB[k].filter(x=>!mine(x)); });
+  if(!save()){ DB=JSON.parse(before); toast("Не удалось удалить: хранилище браузера недоступно","err"); render(); return false; }
+  const after=localStorage.getItem(KEY);
+  if(statHabitId===h.id) statHabitId=null; if(RF.habit===h.id) RF.habit="";
+  document.querySelectorAll("dialog[open]").forEach(d=>d.close()); render();
+  respond({title:"Привычка удалена",text:h.name},h,"Вернуть",()=>{
+    if(localStorage.getItem(KEY)!==after){ toast("После удаления уже появились новые записи. Вернуть можно из сохранённой копии","err"); return; }
+    DB=JSON.parse(before); save(); render(); });
+  return true;
+}
+$("#delYes").onclick=()=>{ const h=deleting; deleting=null; if(h&&habitById(h.id)) deleteHabit(h); };
+/* Перенос из старого трекера не возвращает то, что человек удалил. */
+function dropDeleted(p){
+  const gone=new Set(DB&&Array.isArray(DB.deleted_keys)?DB.deleted_keys:[]), n=p.habits.filter(h=>gone.has(h._key)).length;
+  if(n){ p.habits=p.habits.filter(h=>!gone.has(h._key)); p.events=p.events.filter(e=>!gone.has(e._habitKey)); p.warnings.push("Удалённые вами привычки не переносятся: "+n+"."); }
+  return p;
+}
 $("#hArchiveToggle").onclick=()=>{
   if(!editingHabit) return;
   editingHabit.archived=!editingHabit.archived; editingHabit.updated_at=nowISO();
@@ -2129,7 +2167,8 @@ function renderArchive(){
     const l=document.createElement("span"); l.textContent=h.name+" · "+plural(activeCompletionsFor(h.id).length,"отметка","отметки","отметок");
     const b=document.createElement("button"); b.type="button"; b.className="btn"; b.textContent="Вернуть";
     b.onclick=()=>{ h.archived=false; h.updated_at=nowISO(); save(); renderArchive(); render(); };
-    row.append(l,b); body.appendChild(row); });
+    const x=document.createElement("button"); x.type="button"; x.className="btn danger"; x.textContent="Удалить"; x.onclick=()=>askDelete(h);
+    row.append(l,b,x); body.appendChild(row); });
 }
 
 /* ---------------- backup export ---------------- */
@@ -2174,7 +2213,7 @@ function previewImport(text){
     }
   }
   let data; try{ data=JSON.parse(raw); }catch(err){ pv.innerHTML='<div class="err">Не удалось разобрать JSON: '+err.message+'</div>'; return; }
-  try{ parsed = (importMode==="backup") ? parseBackup(data) : parseHBT1(data); }
+  try{ parsed = (importMode==="backup") ? parseBackup(data) : dropDeleted(parseHBT1(data)); }
   catch(err){ pv.innerHTML='<div class="err">'+err.message+'</div>'; parsed=null; return; }
   if(!parsed.habits.length && !parsed.events.length){ pv.innerHTML='<div class="err">В файле не найдено привычек/отметок в ожидаемом формате.</div>'; return; }
   const compCount = parsed.events.filter(e=>!e.kind||e.kind==="completion").length;
@@ -2283,6 +2322,7 @@ function commitImport(p){
       if(batch.by_status[ev.status]!=null) batch.by_status[ev.status]++;
     });
   }
+  if(Array.isArray(DB.deleted_keys)){ const live=new Set(DB.habits.map(hkey)); DB.deleted_keys=DB.deleted_keys.filter(k=>!live.has(k)); }   // из копии удалённая привычка возвращается
   DB.import_batches.push(batch);
   migrateExperiments(); batch.added_app_habit=ensureHabit13(); runRecs();
   // T-FBK-20 — single informational card per import batch.
@@ -2316,7 +2356,7 @@ async function arcDecrypt(f, code){
 /* false — код не подошёл. Число — сколько отметок добавлено. */
 async function arcApply(code){
   let data; try{ data=await arcDecrypt(arcFile,code); }catch(err){ return false; }
-  const p=parseHBT1(data), pl=plan(p); let added=0;
+  const p=dropDeleted(parseHBT1(data)), pl=plan(p); let added=0;
   if(!DB||!storageUsable||!storageOK) return 0;
   if(pl.newHabits||pl.newEvents){
     try{ localStorage.setItem(KEY+".pre_archive",JSON.stringify(DB)); }catch(err){ console.warn("habitapp: pre-archive copy failed"); }
