@@ -80,6 +80,13 @@
   .tick svg{width:20px;height:20px;stroke:var(--onhue);stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .3s .1s var(--ease)}
   .habit[data-marked="true"] .tick{background:var(--h);border-color:var(--h)}
   .habit[data-marked="true"] .tick svg{stroke-dashoffset:0}
+  .way{display:block;position:relative;height:5px;border-radius:3px;margin-top:6px;background:color-mix(in srgb,var(--ink) 10%,transparent)} .way i{display:block;height:100%;border-radius:3px;background:var(--h)}
+  .way.big{height:14px;border-radius:7px;margin-top:12px} .way.big i{border-radius:7px} .way u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)} .way-l{position:relative;height:20px;margin-top:6px} .way-l span{position:absolute;transform:translateX(-50%)} .way-l span:last-child{transform:translateX(-100%)}
+  .train-btn{display:block;width:calc(100% - 24px);margin:0 12px 12px;min-height:46px;border-radius:15px;background:var(--h);color:var(--onhue);font-size:15px;font-weight:600;padding:0 10px} .train-btn[hidden]{display:none}
+  #dlgTrain .plan{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px} #dlgTrain details{margin-top:12px} .warn-line{padding:12px 14px;border-radius:16px;background:var(--bg)}
+  .tr-part{text-align:center} .tr-ball{position:relative;width:210px;height:210px;margin:18px auto;display:grid;place-items:center} .tr-ball i{position:absolute;inset:0;border-radius:50%;background:var(--h);transform:scale(.55);transition:transform var(--sec,3s) linear} .tr-ball[data-k=in] i,.tr-ball[data-k=free] i{transform:scale(1)} .tr-ball.still i{transition:none} .tr-ball b{position:relative;font-size:52px;color:var(--onhue);font-variant-numeric:tabular-nums}
+  .tr-word{text-align:center;font-size:30px;font-weight:700;margin:0} .tr-cue{text-align:center;min-height:3em;margin:6px 0 0}
+  .stages{list-style:none;counter-reset:s;padding:0;margin:14px 0;display:grid;gap:14px} .stages li{counter-increment:s;position:relative;padding-left:42px;display:grid;gap:3px;font-size:15px;color:var(--muted)} .stages li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--bg)} .stages li.now{color:var(--ink)} .stages li.now::before,.stages li.past::before{background:var(--h);color:var(--onhue)} .stages .with{padding:10px 12px;border-radius:14px;background:var(--bg);margin-top:4px}
   .week{display:grid;grid-template-columns:repeat(7,1fr);padding:0 8px 8px}
   .wday{height:44px;display:grid;place-items:center;min-width:0}
   .wday i{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:600 12px var(--round);color:var(--muted);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--h) 55%,var(--line));transition:background .25s,color .2s}
@@ -263,6 +270,7 @@
         <div id="statTip" class="tip" aria-live="polite"></div>
         <div id="statBreak"></div>
       </div>
+      <div class="card" id="wayCard"></div>
       <div class="card">
         <div class="cal-head">
           <button class="nav" id="calPrev" aria-label="Предыдущий месяц">‹</button>
@@ -329,6 +337,8 @@
   <button type="button" class="btn wide danger" id="hDelete" style="margin-top:16px" hidden>Удалить привычку</button>
   <div class="actions"><button type="button" class="btn" id="hCancel">Отмена</button><button type="submit" class="btn primary" id="hSave">Сохранить</button></div>
 </form></dialog>
+
+<dialog id="dlgTrain"><div class="dlg-body" id="trainBody"></div></dialog>
 
 <dialog id="dlgDelete"><div class="dlg-body">
   <p class="dlg-head" id="delTitle"></p><p id="delText"></p>
@@ -409,7 +419,7 @@
 /* ---------------- constants ---------------- */
 const KEY="habitapp.v1";
 const SCHEMA_VERSION=1;      // data format this app writes (additive fields → no bump)
-const APP_VERSION="3.5.1";   // app build label (for diagnostics only)
+const APP_VERSION="3.6.0";   // app build label (for diagnostics only)
 
 /* ---------------- state ---------------- */
 let DB=null;
@@ -420,7 +430,7 @@ let corruptRaw=null;         // untouched copy of what was in localStorage when 
 
 /* ---------------- helpers ---------------- */
 function blankDB(){return {version:SCHEMA_VERSION, habits:[], events:[], import_batches:[],
-  feedback_shown:[], pending_milestones:[], milestones_celebrated:[], weekly_closed_weeks:[], experiments:[], recommendations:[], observations:[], tips:[], app_versions_seen:[APP_VERSION],
+  feedback_shown:[], pending_milestones:[], milestones_celebrated:[], weekly_closed_weeks:[], experiments:[], recommendations:[], observations:[], tips:[], trainings:[], app_versions_seen:[APP_VERSION],
   engine_activated_at:nowISO()};}
 function uid(){ return "e"+Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
 function nowISO(){ return new Date().toISOString(); }
@@ -493,14 +503,14 @@ function load(){
   }
   // Per-habit milestones: additive field defaulting to []
   DB.habits.forEach(h=>{ if(!Array.isArray(h.milestones)) h.milestones=[]; });
-  ["experiments","recommendations","observations","tips"].forEach(k=>{ if(!Array.isArray(DB[k])) DB[k]=[]; });
+  ["experiments","recommendations","observations","tips","trainings"].forEach(k=>{ if(!Array.isArray(DB[k])) DB[k]=[]; });
   DB.tips=DB.tips.filter(t=>t&&typeof t==="object"&&typeof t.day==="string"&&TYPES[t.type]);
   DB.recommendations.forEach(r=>{ if(!Array.isArray(r.history)) r.history=[]; if(!Array.isArray(r.applied_days)) r.applied_days=[]; if(!Array.isArray(r.finding_ids)) r.finding_ids=[]; if(!r.basis) r.basis={text:"",signature:""}; });
   // Одна страховочная копия исходной строки перед первым запуском этой версии. Маркер ставится только после проверки записи.
   if(!Array.isArray(DB.app_versions_seen)) DB.app_versions_seen=[];
   if(!DB.app_versions_seen.includes(APP_VERSION)){
     try{
-      const bkKey=KEY+".pre_v3_5_1."+Date.now();
+      const bkKey=KEY+".pre_v3_6_0."+Date.now();
       localStorage.setItem(bkKey, raw);
       if(localStorage.getItem(bkKey)!==raw) throw new Error("copy differs from the original");
       DB.app_versions_seen.push(APP_VERSION);
@@ -720,11 +730,16 @@ function renderList(){
   list.querySelectorAll(".habit").forEach(el=>patchCard(el, habitById(el.dataset.habitId), day));
 }
 /* Вся карточка — один переключатель, без вложенных кнопок. */
+/* Ориентир «сколько повторять»: самый долгий срок, который наблюдали у отдельных людей (Keller 2021 по обзору Singh 2024, FND-0002c).
+ * Это число с запасом, а не порог: у половины участников хватало 59–66 дней, а гарантии нет ни при каком числе. */
+const HABIT_DAYS=335;
+function wayText(n){ return n>=HABIT_DAYS?n+" · ориентир "+HABIT_DAYS+" пройден":n+" из "+HABIT_DAYS; }
 function habitCard(h){
   const el=document.createElement("article");
   el.className="habit"; el.dataset.habitId=h.id;
   el.innerHTML='<button type="button" class="habit-toggle"><span class="em" aria-hidden="true"></span><span class="h-txt"><span class="h-name"></span><span class="progress-stats"></span></span><span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="sr todaystat"></span></button><div class="week" role="group" aria-label="Последние семь дней"></div>';
   el.firstChild.onclick=()=>toggle(habitById(h.id), shownDay());
+  const tb=document.createElement("button"); tb.type="button"; tb.className="train-btn"; tb.hidden=true; tb.onclick=()=>openTrain(habitById(h.id)); el.appendChild(tb);
   const w=el.querySelector(".week"); for(let i=0;i<7;i++){ const b=document.createElement("button"); b.type="button"; b.className="wday"; b.innerHTML="<i></i>"; b.onclick=()=>toggle(habitById(h.id), b.dataset.day); w.appendChild(b); }
   return el;
 }
@@ -737,7 +752,8 @@ function patchCard(el, h, day){
   const em=el.querySelector(".em"); em.textContent=icon(h); em.classList.toggle("letter",!h.ext_icon);
   el.querySelector(".h-name").textContent=h.name;
   const v=(k,n,u)=>'<span data-ps="'+k+'"><span class="ps-value">'+n+'</span>'+(u?' <span class="ps-unit">'+u+'</span>':'')+'</span>';
-  el.querySelector(".progress-stats").innerHTML="Серия "+v("current-streak",displayStreak(h,today),unit)+" · рекорд "+v("best-streak",longestStreakFor(h))+" · всего "+v("total-done",totalDoneFor(h.id));
+  el.querySelector(".progress-stats").innerHTML="Всего "+v("total-done",wayText(totalDoneFor(h.id)))+(totalDoneFor(h.id)>=HABIT_DAYS?"":" · серия "+v("current-streak",displayStreak(h,today),unit))+'<span class="way" aria-hidden="true"><i style="width:'+Math.min(100,totalDoneFor(h.id)/HABIT_DAYS*100)+'%"></i></span>';
+  const tb=el.querySelector(".train-btn"), tr=topicOf(h)==="pe"; tb.hidden=!tr; if(tr) tb.textContent=trainLabel(trainState(h));
   /* Семь кружков: шесть прошлых дней и сегодня. Кружок — тоже переключатель, так можно дописать прошлый день. */
   const start=habitStart(h);
   [...el.querySelector(".week").children].forEach((b,i)=>{ const d=addDaysISO(today,i-6), x=dayDisplayStatus(h.id,d), k=x?x.status:"none";
@@ -1167,7 +1183,7 @@ const TOPICS={
    obs:[{k:"minutes",t:"Сколько минут",kind:"number"}]},
  study:{name:"Утренняя учёба",goal:"Учиться утром после книги.",measure:"Дни с отметкой, минуты, сработал ли триггер.",limits:"Прямых исследований в базе нет. Советы здесь — предположения для проверки.",
    obs:[{k:"minutes",t:"Сколько минут",kind:"number"}]},
- pe:{name:"Контроль эякуляции",goal:"Увереннее управлять возбуждением и получать удовольствие. Время — не единственная мера. Упражнений наедине с возбуждением здесь нет: только расслабление и практика во время близости с партнёром.",measure:"Практика, ощущение контроля, комфорт и удовлетворённость. Всё, кроме отметки, по желанию.",
+ pe:{name:"Контроль эякуляции",goal:"Увереннее управлять возбуждением и получать удовольствие. Время — не единственная мера. Здесь есть программа: дыхание, мышцы тазового дна и паузы во время близости с партнёром. Упражнений наедине с возбуждением нет.",measure:"Практика, ощущение контроля, комфорт и удовлетворённость. Всё, кроме отметки, по желанию.",
    limits:"Доказательства у методов слабые. Диагноз и лечение — дело врача. Остановитесь и обратитесь к врачу при боли, крови, онемении, сильной тревоге или проблемах с эрекцией.",
    obs:[{k:"practice",t:"Практика",kind:"choice",o:["Наблюдение","С остановками","Без остановок","Расслабление","Без практики"]},{k:"control",t:"Контроль (0 — не было, 4 — полный)",kind:"scale",o:S5},{k:"notice",t:"Замечал нарастание вовремя",kind:"scale",o:S5},{k:"comfort",t:"Комфорт",kind:"scale",o:S5},{k:"satisfaction",t:"Удовлетворённость",kind:"scale",o:S5},{k:"factor",t:"Что могло повлиять",kind:"choice",o:["Усталость","Стресс","Алкоголь","Долгий перерыв","Новая обстановка"]}]}
 };
@@ -1369,7 +1385,7 @@ const RULES=[
  {id:"R-PAPER",type:"recommendation",action:"paper",cause:"screen",topics:["reading"],effort:1,finding:"FND-0193",with:["FND-0201","FND-0196"],limits:["FND-0195"],when:c=>{ const v=c.obs("carrier"), n=v.filter(x=>x==="Экран").length; return n>=3&&{t:"Вечером читать с бумаги",x:"Две недели берите перед сном бумажную книгу или читалку без подсветки.",ask:"Например: книга лежит на подушке",b:"С экрана вы читали "+n+" из "+v.length+" записанных раз.",s:"scr"+n,score:.65}; }},
  {id:"R-STEPUP",type:"recommendation",action:"step_up",cause:"volume",topics:["steps"],effort:2,finding:"FND-0205",with:["FND-0217","FND-0221","FND-0276","FND-0224","FND-0269"],limits:["FND-0277"],when:c=>{ const v=c.obs("count").map(Number).filter(n=>n>0); if(v.length<5) return null; const m=Math.round(v.reduce((a,b)=>a+b,0)/v.length/100)*100, next=m+1000; return m<9000&&{t:"Следующая ступень: "+next.toLocaleString("ru-RU")+" шагов",x:"Отсчёт идёт от вашего обычного дня, а не от 10 000. Две недели держите среднее на тысячу больше нынешнего.",ask:"Например: выйти на одну остановку раньше",b:"Среднее по "+plural(v.length,"записи","записям","записям")+": "+m.toLocaleString("ru-RU")+".",more:"Прибавка в тысячу — удобный шаг, а не граница из исследования.",s:"st"+Math.round(m/1000),score:.7}; }},
  {id:"R-PE-DOCTOR",type:"recommendation",action:"pe_doctor",cause:"safety",topics:["pe"],effort:2,finding:"FND-0041",with:["FND-0040"],when:c=>({t:"Один раз обсудить это с врачом",x:"Особенно если раньше было иначе, есть боль или проблемы с эрекцией. Уролог или андролог определит тип и подскажет, что вам подходит без лекарств.",ask:"Например: записаться на следующей неделе",b:"Приложение не ставит диагноз, а от причины зависит план.",s:"once",score:.62})},
- {id:"R-PE-FLOW",type:"recommendation",action:"pe_flow",cause:"skill",topics:["pe"],effort:3,finding:"FND-0036",with:["FND-0071"],when:c=>doneWith(c.h,"pe_startstop")&&{t:"Не останавливаться, а сбавлять темп",x:"Во время близости, когда возбуждение растёт, замедлитесь, расслабьте мышцы и дышите спокойно, не прерываясь. С партнёром договоритесь заранее, что это не экзамен.",ask:"Например: на уровне 6–7 из 10 замедляюсь",b:"Паузы вы уже пробовали, это следующая ступень.",s:"after_ss",score:.65}},
+ {id:"R-PE-FLOW",type:"recommendation",action:"pe_flow",cause:"skill",topics:["pe"],effort:3,finding:"FND-0036",with:["FND-0071"],when:c=>(doneWith(c.h,"pe_startstop")||trainState(c.h).stage>=3)&&{t:"Не останавливаться, а сбавлять темп",x:"Во время близости, когда возбуждение растёт, замедлитесь, расслабьте мышцы и дышите спокойно, не прерываясь. С партнёром договоритесь заранее, что это не экзамен.",ask:"Например: на уровне 6–7 из 10 замедляюсь",b:"Паузы вы уже пробовали, это следующая ступень.",s:"after_ss",score:.65}},
  {id:"R-ENJOY",type:"recommendation",action:"enjoy",cause:"pleasure",effort:1,topics:["reading","diary","plan","breath","morningbook","study","steps"],finding:"FND-0305",with:["FND-0355","FND-0005f"],when:c=>c.known&&c.total>=5&&c.rate<.7&&{t:"Сделать это приятнее",x:"Добавьте то, что нравится прямо сейчас, а не потом: любимое место, напиток, музыку, компанию.",ask:ENJOY_ASK[c.topic],b:"За 14 дней с записями отмечено "+of(c.l14)+".",more:"Это предположение теорий, проверим его на ваших записях.",s:bucket(c),score:.24+(1-c.rate)*.35}},
  {id:"R-SD-IFTHEN",type:"recommendation",action:"ifthen",cause:"obstacle",topics:["sd"],effort:2,finding:"FND-0130",with:["FND-0128","FND-0018","FND-0306"],limits:["FND-0125"],when:c=>c.known&&c.breaks>=2&&{t:"Решить заранее, что делать в трудный момент",x:"Выберите один момент, который повторяется, и одно короткое действие на него. Оно должно занимать не больше минуты.",ask:"Например: если тянет к телефону ночью, встаю и пью воду",b:"За 8 недель отметки прерывались "+plural(c.breaks,"раз","раза","раз")+".",s:"br"+c.breaks,score:.52}},
  {id:"R-SD-HELP",type:"recommendation",action:"sd_help",cause:"safety",topics:["sd"],effort:2,safety:true,finding:"FND-0135",with:["FND-0130"],when:c=>c.known&&c.total>=5&&c.rate<.4&&c.breaks>=4&&{t:"Если это мешает жить, поговорить со специалистом",x:"Речь не о количестве срывов. Повод обратиться — если вам тяжело, страдают дела или отношения, а своими силами не выходит. Если этого нет, отклоните совет.",ask:"Например: найти психотерапевта на этой неделе",b:"За 14 дней с записями отмечено "+of(c.l14)+". Приложение не определяет, есть ли проблема.",s:"once",score:.45}},
@@ -1386,8 +1402,8 @@ const RULES=[
  {id:"P-STEPSOF",type:"practice",action:"steps_of",cause:"planning",topics:["plan","morningbook","study"],effort:1,finding:"FND-0150",when:c=>c.age>=5&&{t:"Проиграть в голове первые шаги",steps:["Вечером на минуту представьте завтрашнее утро.","Пройдите по шагам: где вы, что берёте в руки, что делаете первым.","Назовите одну помеху и что с ней сделаете."],ask:"Например: когда чищу зубы",b:c.total?"За 14 дней с записями отмечено "+of(c.l14)+".":"Записей пока нет, начать можно с представления.",s:bucket(c),score:.48}},
  /* Ступени тренировки: без упражнений наедине с возбуждением. Первая возбуждения не требует, остальные — только во время близости с партнёром. */
  {id:"P-PE-RELAX",type:"practice",action:"pe_relax",cause:"tension",topics:["pe"],effort:1,finding:"FND-0033",with:["FND-0049","FND-0077","FND-0076","FND-0106"],when:c=>({t:"Отпускать напряжение внизу живота",steps:["Лёжа, в спокойном состоянии, рука на животе, вдох носом.","На вдохе дайте животу и промежности мягко опуститься. Не тужьтесь.","Выдох свободный. 5–10 спокойных повторов."],ask:"Например: 2 раза в неделю перед сном",b:"Это первая ступень. Возбуждение и партнёр для неё не нужны.",more:"Это предположение: отдельно такой приём не проверяли. При боли прекратите.",s:"first",score:.75})},
- {id:"P-PE-NOTICE",type:"practice",action:"pe_notice",cause:"skill",topics:["pe"],effort:1,finding:"FND-0046",with:["FND-0043"],when:c=>doneWith(c.h,"pe_relax")&&{t:"Замечать, как нарастает возбуждение",steps:["Только во время близости с партнёром, без цели продержаться.","Мысленно ставьте оценку от 0 до 10 и не отвлекайтесь на посторонние мысли.","Потом вспомните, на каком числе стало трудно управлять."],ask:"Например: при следующей близости, без спешки",b:"Расслабление вы уже пробовали, это вторая ступень. Если близости сейчас нет, просто пропустите этот совет.",s:"after_r",score:.7}},
- {id:"P-PE-SS",type:"practice",action:"pe_startstop",cause:"skill",topics:["pe"],effort:2,finding:"FND-0036",with:["FND-0043","FND-0071"],when:c=>doneWith(c.h,"pe_notice")&&{t:"Делать паузы вместе с партнёром",steps:["Договоритесь заранее: пауза — это часть упражнения, а не неудача.","Примерно на 7 из 10 остановитесь и до минуты спокойно дышите, расслабьте живот и промежность.","Продолжите, когда станет спокойнее. Хватит нескольких пауз, удерживаться через силу не нужно."],ask:"Например: две–три паузы при следующей близости",b:"Замечать нарастание вы уже пробовали, это третья ступень.",more:"В исследовании пары занимались со специалистом. Число пауз — ориентир, а не норма. При боли прекратите.",s:"after_n",score:.72}},
+ {id:"P-PE-NOTICE",type:"practice",action:"pe_notice",cause:"skill",topics:["pe"],effort:1,finding:"FND-0046",with:["FND-0043"],when:c=>(doneWith(c.h,"pe_relax")||trainState(c.h).stage>=1)&&{t:"Замечать, как нарастает возбуждение",steps:["Только во время близости с партнёром, без цели продержаться.","Мысленно ставьте оценку от 0 до 10 и не отвлекайтесь на посторонние мысли.","Потом вспомните, на каком числе стало трудно управлять."],ask:"Например: при следующей близости, без спешки",b:"Расслабление вы уже пробовали, это вторая ступень. Если близости сейчас нет, просто пропустите этот совет.",s:"after_r",score:.7}},
+ {id:"P-PE-SS",type:"practice",action:"pe_startstop",cause:"skill",topics:["pe"],effort:2,finding:"FND-0036",with:["FND-0043","FND-0071"],when:c=>(doneWith(c.h,"pe_notice")||trainState(c.h).stage>=2)&&{t:"Делать паузы вместе с партнёром",steps:["Договоритесь заранее: пауза — это часть упражнения, а не неудача.","Примерно на 7 из 10 остановитесь и до минуты спокойно дышите, расслабьте живот и промежность.","Продолжите, когда станет спокойнее. Хватит нескольких пауз, удерживаться через силу не нужно."],ask:"Например: две–три паузы при следующей близости",b:"Замечать нарастание вы уже пробовали, это третья ступень.",more:"В исследовании пары занимались со специалистом. Число пауз — ориентир, а не норма. При боли прекратите.",s:"after_n",score:.72}},
  {id:"P-GOOD3",type:"practice",action:"good3",cause:"writing",topics:["diary"],effort:1,finding:"FND-0147",with:["FND-0146","FND-0376"],when:c=>c.total>=8&&{t:"Записать, что сегодня было хорошего",steps:["Вспомните одно–три хороших события дня.","К каждому допишите, кто или что этому помогло.","Если ничего не вспомнилось, пропустите. Заставлять себя не нужно."],ask:"Например: по вечерам в выходные",b:c.obs("good").length?"Поле «Что я сделал хорошо» вы заполняли "+plural(c.obs("good").length,"раз","раза","раз")+" за три недели.":"Поле «Что я сделал хорошо» пока пустое.",more:"Польза небольшая. Другое приятное занятие подойдёт не хуже.",s:"kb",score:.4+(c.obs("good").length?0:.08)}},
  {id:"P-FUTURE",type:"practice",action:"future",cause:"writing",topics:["diary"],effort:2,finding:"FND-0156",when:c=>c.total>=15&&{t:"Описать день, который вам хотелось бы прожить",steps:["Выберите спокойные двадцать минут.","Представьте, что через год всё сложилось хорошо, и опишите один такой день.","Пишите конкретно: где вы, с кем, чем заняты."],ask:"Например: в субботу утром",b:"В дневнике уже "+plural(c.total,"запись","записи","записей")+". Это другой вид записи, на один раз.",more:"Поднимало настроение сразу. Что дальше, почти не проверяли.",s:"kb",score:.36}},
  {id:"P-DIM",type:"practice",action:"dimlight",cause:"evening",topics:["bedtime"],effort:1,finding:"FND-0196",with:["FND-0186","FND-0187"],limits:["FND-0195"],when:c=>{ const n=c.obs("factor").filter(x=>x==="Телефон").length; return c.known&&c.rate<.8&&{t:"Последний час при неярком свете",steps:["За час до сна выключите верхний свет, оставьте лампу.","Экран убавьте или отложите.","Не засыпается сразу — это не провал, смотрите на две недели."],ask:"Например: с 21:30 только торшер",b:n?"Телефон задерживал вас "+plural(n,"раз","раза","раз")+" за три недели.":"За 14 дней с записями отмечено "+of(c.l14)+".",more:"В опытах измеряли бодрость и сигналы организма. Обещать, что вы заснёте раньше, нельзя.",s:bucket(c)+(n?"p":""),score:.47+(n>=2?.2:0)}; }},
@@ -1410,7 +1426,7 @@ const EASIER_ASK={reading:"Например: одна страница",diary:"�
 const ENJOY_ASK={reading:"Например: книга, которую правда хочется читать",diary:"Например: с чаем в любимом кресле",plan:"Например: красивый блокнот и две минуты тишины",breath:"Например: у открытого окна",steps:"Например: с подкастом или с другом",morningbook:"Например: вместе с первым кофе",study:"Например: начинать с самой интересной темы"};
 const SCIENCE_FIRST=["FND-0127","FND-0162","FND-0169","FND-0193","FND-0081","FND-0209","FND-0044","FND-0150"];
 const SCIENCE_USE={
- "FND-0296":"Не ждите определённого числа. Смотрите, стало ли вам легче начинать.",
+ "FND-0296":"Смотрите, стало ли вам легче начинать. Ориентир 335 в карточке взят с запасом.",
  "FND-0298":"Поэтому длинная серия здесь считается просто серией. Приложение не скажет, что привычка сформирована.",
  "FND-0008":"Отрабатывать пропуск не нужно. Просто продолжайте с обычного места.",
  "FND-0020":"Отметка помогает замечать. Само действие она не заменяет, поэтому достаточно одного касания.",
@@ -1638,6 +1654,97 @@ function ensureHabit13(){
   if(DB.habit13_added||!DB.habits.some(h=>TOPIC_BY_KEY[h.ext_key])) return false;
   if(!DB.habits.some(h=>h.ext_key==="app:h13")) DB.habits.push({id:"h-app-13",ext_key:"app:h13",name:"Контроль эякуляции",note:"",ext_cue:"",ext_icon:"🎯",color:HUES[5],created_at_date:todayLocal(),schedule:{type:"weekly",per_week:2},milestones:[],archived:false,created_record_at:nowISO()});
   DB.habit13_added=nowISO(); return true;
+}
+
+/* ================= Программа «Контроль» =================
+ * Полная дозировка взята из протокола рандомизированного испытания (SRC-0352, NCT05517694; по описанию это исследование Erkut и др. 2025, SRC-0032):
+ * дыхание — вдох 3 с, выдох 7 с, не менее 10 дыханий, 2 раза в день ежедневно; мышцы — 15 × (10 с сжатие, 10 с отдых) и 10 × (1 с, 1 с), 2 раза в день, 3 дня в неделю; 8 недель.
+ * Плавный разгон до неё (первые три этапа) — экстраполяция: он защищает от большой нагрузки, пока состояние мышц неизвестно.
+ * DB.trainings (дополнительное поле): {id, habit_id, day, at, kind:"session"|"resume", stage, strength, pain}. Записи только добавляются. */
+const TRAIN_STAGES=[
+ {name:"Дыхание и расслабление",short:"дыхание",pose:"Лёжа, колени согнуты, рука на животе.",slow:0,hold:0,rest:0,fast:0,need:10,goal:"Научиться свободно выдыхать и отпускать живот и промежность.",next:"10 дней с тренировкой"},
+ {name:"Найти мышцу",short:"лёгкая нагрузка",pose:"Лёжа или сидя, живот мягкий.",slow:5,hold:5,rest:10,fast:10,need:6,goal:"Сжимать только нужную мышцу и каждый раз полностью её отпускать.",next:"6 дней с упражнениями на мышцы"},
+ {name:"Выносливость",short:"средняя нагрузка",pose:"Сидя, спина прямая без напряжения.",slow:10,hold:7,rest:10,fast:10,need:6,goal:"Держать сжатие, не задерживая дыхание.",next:"ещё 6 дней с упражнениями на мышцы"},
+ {name:"Полная программа",short:"полная нагрузка",pose:"Сидя, позже стоя.",slow:15,hold:10,rest:10,fast:10,need:18,goal:"Объём из исследования. Навык переносится в близость.",next:"18 дней с упражнениями на мышцы, примерно 6 недель"}];
+const TRAIN_WITH=[
+ null,
+ "Во время близости просто замечайте, как нарастает возбуждение, и следите, не задержали ли дыхание. Держаться через силу не нужно.",
+ "Во время близости: когда почувствуете, что скоро не удержитесь, остановитесь. Сделайте длинный выдох, отпустите живот и промежность, подождите, пока волна спадёт. 2–4 паузы за раз.",
+ "Во время близости: вместо полной остановки сбавляйте темп и дышите, отпуская мышцы. Если не хватает, вернитесь к паузам."];
+function trainLog(h){ return (DB&&Array.isArray(DB.trainings)?DB.trainings:[]).filter(x=>x.habit_id===h.id); }
+function trainState(h){
+  const log=trainLog(h), ses=log.filter(x=>x.kind==="session"), today=todayLocal(), wk=mondayOf(today);
+  const days=new Set(ses.map(x=>x.day)).size, sd=[...new Set(ses.filter(x=>x.strength).map(x=>x.day))].sort(), n=sd.length;
+  let stage=0, left=0;
+  if(days<TRAIN_STAGES[0].need&&!n) left=TRAIN_STAGES[0].need-days;
+  else{ let base=0; stage=1; while(stage<3&&n>=base+TRAIN_STAGES[stage].need){ base+=TRAIN_STAGES[stage].need; stage++; } left=Math.max(0,base+TRAIN_STAGES[stage].need-n); }
+  const lastPain=log.map(x=>x.pain?1:x.kind==="resume"?-1:0).filter(Boolean).pop()===1;
+  const now=ses.filter(x=>x.day===today), y=addDaysISO(today,-1);
+  // Мышцы — не чаще трёх дней в неделю и не два дня подряд. Вторая тренировка дня повторяет первую.
+  const strength=stage>0&&!lastPain&&(now.length?now[0].strength:!sd.includes(y)&&sd.filter(d=>d>=wk).length<3);
+  return {stage,left,days,n,pain:lastPain,strength,today:now.length,done:stage===3&&!left};
+}
+function trainSteps(st){
+  const s=TRAIN_STAGES[st.stage], out=[], put=(k,word,cue,sec,part,i,of)=>out.push({k,word,cue,sec,part,i,of});
+  for(let i=1;i<=10;i++){ put("in","Вдох","Носом, мягко. Живот и промежность опускаются",3,"Дыхание",i,10); put("out","Выдох","Медленно и свободно. Ничего не удерживайте",7,"Дыхание",i,10); }
+  if(st.strength){
+    for(let i=1;i<=s.slow;i++){ put("squeeze","Подтяните","Вверх и внутрь, вполсилы. Продолжайте дышать",s.hold,"Медленные сжатия",i,s.slow); put("free","Отпустите","Полностью. Живот, ягодицы и бёдра мягкие",s.rest,"Медленные сжатия",i,s.slow); }
+    for(let i=1;i<=s.fast;i++){ put("squeeze","Сжать","Коротко",1,"Быстрые сжатия",i,s.fast); put("free","Отпустить","Полностью",1,"Быстрые сжатия",i,s.fast); }
+    for(let i=1;i<=3;i++){ put("in","Вдох","Дайте промежности опуститься",3,"Расслабление",i,3); put("out","Выдох","Всё отпущено",7,"Расслабление",i,3); }
+  }
+  return out;
+}
+function trainMinutes(st){ return Math.max(1,Math.round(trainSteps(st).reduce((a,x)=>a+x.sec,0)/60)); }
+function trainLabel(st){ return (st.today>=2?"На сегодня хватит":st.today===1?"Вторая тренировка":"Тренировка")+(st.today>=2?"":" · "+(st.strength?"дыхание и мышцы":"дыхание")+" · "+trainMinutes(st)+" мин"); }
+const TRAIN_HOW='<details><summary>Как найти мышцу и делать правильно</summary><ol class="steps"><li>Подтяните мышцы так, будто удерживаете газы и одновременно останавливаете мочу. Чувствуется движение вверх и внутрь, основание члена чуть втягивается.</li><li>Ягодицы, бёдра и живот остаются мягкими, дыхание не задерживается.</li><li>Сила примерно половина от возможной. После каждого сжатия отпускайте полностью: отпускание здесь так же важно, как сжатие.</li><li>На вдохе не тужьтесь и не выталкивайте вниз, дайте мышцам опуститься самим.</li><li>Не тренируйтесь, прерывая мочеиспускание, и не ходите с постоянно напряжёнными мышцами.</li></ol><p class="fact">Если не хватает воздуха или кружится голова, дышите в своём темпе. Вдох не должен быть максимальным.</p></details>'
+ +'<details><summary>Когда остановиться</summary><p class="fact">Прекратите и обратитесь к урологу, если появились боль в промежности, яичках, при мочеиспускании или эякуляции, кровь, онемение, недержание или ухудшилась эрекция. До начала упражнений на мышцы хорошо один раз показаться урологу или физиотерапевту по тазовому дну: если мышцы уже перенапряжены, им нужнее расслабление, а не нагрузка.</p></details>'
+ +'<details><summary>Откуда эта программа</summary><p class="fact">Полный объём взят из протокола испытания NCT05517694: 8 недель, 59 мужчин закончили. По описанию это исследование Erkut и др. (2025). Обе группы делали упражнения для мышц и паузы, одна дополнительно дышала. Время увеличилось в обеих группах: медиана прироста 283 секунды с дыханием и 204 без него.</p><p class="fact">Разница между группами по времени не доказана (P=0,12), а группы без лечения не было. Поэтому это не обещание результата. Через год у группы с дыханием время заметно не снизилось, у второй снизилось.</p><p class="fact">Плавный разгон в первых трёх этапах придуман для осторожности, отдельно его не проверяли. Что лучше в самый острый момент, сжать мышцу или отпустить, исследования не решили. Здесь выбрано отпускание: так учили в работе Lyu и др. (2025), и сжатие ради удержания может мешать.</p><p class="src">Erkut U. и др. (2025). J Sex Med, 22(8), 1422–1429 (прочитаны аннотация и протокол в реестре). Lyu Y. и др. (2025). Sexual Medicine. Техника сжатий: памятка North Bristol NHS Trust, 2024.</p></details>';
+let trainRun=null;
+function trainStop(){ if(trainRun){ clearTimeout(trainRun.t); if(trainRun.lock) trainRun.lock.release().catch(()=>{}); trainRun=null; } }
+function openTrain(h){
+  if(!h||!storageUsable) return; trainStop(); const st=trainState(h), s=TRAIN_STAGES[st.stage], b=$("#trainBody"), only=st.stage>0&&!st.strength;
+  $("#dlgTrain").style.setProperty("--h",hue(h));
+  b.innerHTML='<p class="dlg-head">'+escHtml(h.name)+'</p><p class="small muted">Этап '+(st.stage+1)+' из 4 · '+s.name+'</p>'
+    +(st.pain?'<p class="warn-line">Была боль, поэтому мышцы пока не нагружаем: только дыхание. Покажитесь урологу.</p>':"")
+    +'<ul class="plan"><li><b>Дыхание:</b> 10 раз, вдох 3 секунды, выдох 7</li>'+(st.strength?'<li><b>Медленные сжатия:</b> '+s.slow+' раз по '+s.hold+' секунд, отдых '+s.rest+'</li><li><b>Быстрые сжатия:</b> '+s.fast+' раз</li><li><b>Расслабление:</b> 3 дыхания</li>':"")+'</ul>'
+    +'<p>'+s.pose+(only&&!st.pain?' Сегодня мышцы отдыхают, поэтому только дыхание.':"")+'</p>'
+    +'<div class="actions"><button type="button" class="btn" id="trainClose">Закрыть</button><button type="button" class="btn primary" id="trainGo">Начать · '+plural(trainMinutes(st),"минута","минуты","минут")+'</button></div>'
+    +(st.pain?'<button type="button" class="btn wide" id="trainResume" style="margin-top:8px">Боли больше нет, вернуть упражнения</button>':"")+TRAIN_HOW;
+  $("#trainClose").onclick=()=>$("#dlgTrain").close(); $("#trainGo").onclick=()=>runTrain(h,st);
+  if(st.pain) $("#trainResume").onclick=()=>{ DB.trainings.push({id:"w"+uid(),habit_id:h.id,day:todayLocal(),at:nowISO(),kind:"resume"}); save(); openTrain(h); };
+  if(!$("#dlgTrain").open) $("#dlgTrain").showModal(); $("#dlgTrain").scrollTop=0;
+}
+function runTrain(h,st){
+  const steps=trainSteps(st), b=$("#trainBody"); trainRun={i:0,left:0,t:null,pause:false,lock:null}; const run=trainRun;
+  if(navigator.wakeLock) navigator.wakeLock.request("screen").then(l=>{ if(trainRun===run) run.lock=l; else l.release(); }).catch(()=>{});
+  b.innerHTML='<p class="small muted tr-part" id="trPart"></p><div class="tr-ball" id="trBall"><i></i><b id="trSec"></b></div><p class="tr-word" id="trWord" aria-live="polite"></p><p class="tr-cue" id="trCue"></p><div class="actions"><button type="button" class="btn" id="trStop">Прервать</button><button type="button" class="btn primary" id="trPause">Пауза</button></div>';
+  $("#dlgTrain").scrollTop=0;
+  const show=()=>{ const x=steps[run.i]; $("#trPart").textContent=x.part+" · "+x.i+" из "+x.of; $("#trWord").textContent=x.word; $("#trCue").textContent=x.cue; const f=$("#trBall"); f.dataset.k=x.k; f.style.setProperty("--sec",Math.max(.4,x.sec)+"s"); if(navigator.vibrate) try{ navigator.vibrate(x.k==="in"||x.k==="squeeze"?40:20); }catch(e){} };
+  const tick=()=>{ if(trainRun!==run||run.pause) return; if(!run.left){ if(run.i>=steps.length){ finishTrain(h,st); return; } run.left=steps[run.i].sec; show(); }
+    $("#trSec").textContent=run.left; run.t=setTimeout(()=>{ if(trainRun!==run||run.pause) return; run.left--; if(!run.left) run.i++; tick(); },TRAIN_TICK.ms); };
+  const pause=v=>{ if(trainRun!==run||run.pause===v) return; run.pause=v; clearTimeout(run.t); $("#trPause").textContent=v?"Продолжить":"Пауза"; $("#trBall").classList.toggle("still",v); if(!v) tick(); };
+  run.setPause=pause; $("#trPause").onclick=()=>pause(!run.pause); $("#trStop").onclick=()=>{ trainStop(); openTrain(h); };
+  tick();
+}
+const TRAIN_TICK={ms:1000};
+function finishTrain(h,st){
+  trainStop(); if(!habitById(h.id)) return; const day=todayLocal(), rec={id:"w"+uid(),habit_id:h.id,day,at:nowISO(),kind:"session",stage:st.stage+1,strength:!!st.strength,pain:false};
+  DB.trainings.push(rec); if(!isDayMarked(h.id,day)) toggle(h,day); else { save(); render({keepHint:true}); }
+  const now=trainState(h), b=$("#trainBody"), up=now.stage>st.stage;
+  b.innerHTML='<p class="dlg-head">Готово</p><p>'+(now.today>=2?"Обе тренировки сегодня сделаны.":"День отмечен. Вторую такую же можно сделать позже сегодня, это по желанию.")+'</p>'
+    +(up?'<p class="warn-line">Следующий этап: «'+TRAIN_STAGES[now.stage].name+'». '+TRAIN_STAGES[now.stage].goal+'</p>':now.done?'<p>Программа пройдена. Дальше можно продолжать в том же объёме или обсудить результат с урологом.</p>':'<p class="small muted">До следующего шага осталось дней: '+now.left+'.</p>')
+    +'<div class="actions"><button type="button" class="btn" id="trPain">Было больно</button><button type="button" class="btn primary" id="trOk">Закрыть</button></div>';
+  $("#trOk").onclick=()=>$("#dlgTrain").close();
+  $("#trPain").onclick=()=>{ rec.pain=true; save(); render({keepHint:true}); openTrain(h); };
+}
+$("#dlgTrain").addEventListener("close",trainStop);
+document.addEventListener("visibilitychange",()=>{ if(document.hidden&&trainRun) trainRun.setPause(true); });
+/* Программа целиком: видно, что уже пройдено и что будет дальше. */
+function trainCard(h){
+  const st=trainState(h);
+  return '<div class="card" id="trainCard"><h3>Программа тренировок</h3><p class="fact small muted">Дыхание каждый день, мышцы до трёх дней в неделю. Одна тренировка занимает от 2 до 8 минут, лучше две в день. Всего около 12 недель.</p><ol class="stages">'
+    +TRAIN_STAGES.map((s,i)=>'<li class="'+(i<st.stage?"past":i===st.stage?"now":"")+'"><b>'+s.name+'</b><span>'+s.goal+'</span>'+(i===st.stage?'<span class="small muted">'+(st.done?"Программа пройдена.":"Осталось дней: "+st.left+". Нужно: "+s.next+".")+'</span>':"")+(i===st.stage&&TRAIN_WITH[i]?'<span class="with">'+TRAIN_WITH[i]+' Если близости сейчас нет, этот шаг просто пропускается.</span>':"")+'</li>').join("")
+    +'</ol><button type="button" class="btn primary wide" id="btnTrain">'+trainLabel(st)+'</button></div>';
 }
 
 /* ================= Сообщение после отметки =================
@@ -1943,6 +2050,9 @@ function renderStats(){
     +statTile(u,String(displayStreak(h,today)))+statTile("Рекорд",String(longestStreakFor(h)))+statTile("Всего выполнено",String(totalDoneFor(h.id)));
   const near=recordedDays(h,isDayMarked(h.id,today)?today:addDaysISO(today,-1),28), cur=statsOf(h,near.slice(0,14)), old=statsOf(h,near.slice(14));
   $("#statChange").textContent=old.scheduled&&old.scheduled===cur.scheduled?"За 14 дней с записями "+cur.marked+" из "+cur.scheduled+", за 14 дней до них "+old.marked+(cur.marked===old.marked?". Без перемен.":cur.marked>old.marked?". Стало больше.":". Стало меньше."):"Сравнивать с прошлым пока рано.";
+  const n=totalDoneFor(h.id), at=x=>(x/HABIT_DAYS*100).toFixed(1)+"%";
+  $("#wayCard").innerHTML='<h3>Путь к привычке</h3><p class="fact"><b>Всего '+wayText(n)+'</b></p><div class="way big" aria-hidden="true"><i style="width:'+Math.min(100,n/HABIT_DAYS*100)+'%"></i><u style="left:'+at(66)+'"></u><u style="left:'+at(254)+'"></u></div><div class="way-l small muted" aria-hidden="true"><span style="left:'+at(66)+'">66</span><span style="left:'+at(254)+'">254</span><span style="left:100%">335</span></div>'
+    +'<details><summary>Почему 335</summary><p class="fact">Точного срока нет. В одном исследовании половине участников хватило 66 дней, самым медленным, по расчёту авторов, нужно 254. В другом половине хватило 59 дней, а самый долгий срок был 335. Ориентир взят по самому долгому, с запасом.</p><p class="fact">Это сроки тех, у кого привычка сложилась: во втором исследовании таких было 23 %. Изучали простые ежедневные действия, поэтому для сложных и редких привычек срок может отличаться. Пропущенный день почти не мешал, поэтому здесь важнее общее число, а не серия.</p><p class="src">Lally P. и др. (2010). Eur J Soc Psychol, 40(6), 998–1009. Keller J. и др. (2021) по обзору Singh B. и др. (2024). Healthcare, 12(23), 2488. Уверенность низкая.</p></details>';
   renderChart(h); renderCalendar(h); renderTopic(h);
 }
 /* Подробности по привычке: последний совет, цель, необязательные наблюдения и что о ней известно. */
@@ -1954,6 +2064,7 @@ function renderTopic(h){
     const f=findingsFor(h).filter(id=>!KB[id].scope.includes("*"));
     s+='<div class="card"><h3>Об этой привычке</h3><p class="fact">'+escHtml(t.goal)+'</p><p class="fact small muted">'+escHtml(t.measure)+'</p><p class="fact small muted">'+escHtml(t.limits)+'</p>'+(f.length?'<details id="statScience"><summary>Что известно исследованиям ('+f.length+')</summary>'+f.map(id=>kbItem(KB[id])).join("")+'</details>':'')+'</div>'; }
   box.innerHTML=s;
+  if(topicOf(h)==="pe"){ box.insertAdjacentHTML("afterbegin",trainCard(h)); $("#btnTrain").onclick=()=>openTrain(h); }
   if(t) $("#btnObs").onclick=()=>openObs(h);
   if(last) $("#statRec").onclick=()=>{ RF.habit=h.id; RF.type=RF.status=RF.period=""; RF.view=last.closed_at?"past":"work"; switchTab("lab"); };
 }
@@ -2083,7 +2194,7 @@ $("#hDelete").onclick=()=>askDelete(editingHabit);
 /* ---------------- удаление привычки ----------------
    Убирает привычку и все записи о ней. Ключ удалённой привычки запоминается, чтобы перенос из старого трекера её не вернул. */
 let deleting=null;
-const OF_HABIT=["events","recommendations","observations","tips","experiments","feedback_shown","milestones_celebrated","pending_milestones","weekly_closed_weeks"];
+const OF_HABIT=["events","trainings","recommendations","observations","tips","experiments","feedback_shown","milestones_celebrated","pending_milestones","weekly_closed_weeks"];
 function askDelete(h){
   if(!h||!storageUsable) return; deleting=h;
   $("#delTitle").textContent="Удалить «"+h.name+"»?";
@@ -2291,7 +2402,7 @@ function commitImport(p){
         batch.added_events++;
       }else if(e.kind==="cancellation"&&!eIds.has(e.cancels_event_id)&&!p.events.some(x=>x.id===e.cancels_event_id)) return;
       DB.events.push(e); eIds.add(e.id); });
-    ["experiments","feedback_shown","recommendations","observations","tips","import_batches"].forEach(k=>{ const ids=new Set(DB[k].map(x=>x.id)); (p.extra[k]||[]).forEach(x=>{ if(!ids.has(x.id)){ DB[k].push(own(x)); ids.add(x.id); } }); });
+    ["experiments","feedback_shown","recommendations","observations","tips","trainings","import_batches"].forEach(k=>{ const ids=new Set(DB[k].map(x=>x.id)); (p.extra[k]||[]).forEach(x=>{ if(!ids.has(x.id)){ DB[k].push(own(x)); ids.add(x.id); } }); });
     [["milestones_celebrated","n"],["pending_milestones","n"],["weekly_closed_weeks","week_start_date"]].forEach(([k,f])=>(p.extra[k]||[]).forEach(x0=>{ const x=own(x0); if(!DB[k].some(y=>y.habit_id===x.habit_id&&y[f]===x[f])) DB[k].push(x); }));
     DB.recommendations.forEach(r=>{ if(r.habit_id&&r.action) r.semantic_key=r.habit_id+"|"+r.action; });
     if(p.extra.habit13_added) DB.habit13_added=p.extra.habit13_added;
@@ -2390,7 +2501,7 @@ function cleanHBT1(s){ const i=s.search(/HBT1:/i); return i<0||/^\s*[{[]\s*"/.te
 function parseBackup(data){
   if(!data||typeof data!=="object"||!Array.isArray(data.habits)||!Array.isArray(data.events)) throw new Error("Это не похоже на бэкап HabitApp (нет habits/events).");
   if(typeof data.version==="number" && data.version>SCHEMA_VERSION) throw new Error("Бэкап записан версией новее этой ("+data.version+" > "+SCHEMA_VERSION+"). Не загружаю, чтобы не повредить данные.");
-  ["experiments","feedback_shown","recommendations","observations","tips","import_batches","milestones_celebrated","pending_milestones","weekly_closed_weeks"].forEach(k=>{ if(!Array.isArray(data[k])) data[k]=[]; });
+  ["experiments","feedback_shown","recommendations","observations","tips","trainings","import_batches","milestones_celebrated","pending_milestones","weekly_closed_weeks"].forEach(k=>{ if(!Array.isArray(data[k])) data[k]=[]; });
   if(data.habits.some(h=>!h||!h.id||!h.name)||data.events.some(e=>!e||!e.id||!e.kind)) throw new Error("В копии есть повреждённые записи. Ничего не изменено.");
   return {mode:"backup", habits:data.habits, events:data.events, extra:data, warnings:[]};
 }
@@ -3159,6 +3270,7 @@ window.__HABITAPP__={APP_VERSION,SCHEMA_VERSION,
   fbe:{ evaluate:feedbackEvaluate, weeklyCloseAll:runWeeklyCloseAll,
         currentStreak, gapBeforeEvent, templates:FBE_TEMPLATES, render:fbeRender },
   ui:{ switchTab, currentTab:()=>currentTab, render },
+  train:{ state:trainState, steps:trainSteps, tick:TRAIN_TICK, stages:TRAIN_STAGES, how:TRAIN_HOW, withPartner:TRAIN_WITH },
   recs:{ KB, TOPICS, TYPES, STATUS, TRANSITIONS, RULES, REASONS, list:recs, candidates, repeatCheck, evidenceFor, scienceCard:SCIENCE_CARD, tipFor, tipPool, tipHold:TIP_HOLD, tips, scienceUse:SCIENCE_USE, run:runRecs, move:moveRec, verdictFor, statsOf, recordedDays, isSilent, breakdown, topicOf, findingsFor, habitStart, habitContext },
   chart:{ points:chartPoints },
   schedule:{ isScheduledOn, isCountedTodayRing, isMarkedToday,
