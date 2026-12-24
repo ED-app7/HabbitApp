@@ -219,7 +219,7 @@
   .toast.tip{display:block;font-weight:400;padding:12px 14px 12px;border-radius:26px;background:var(--card);color:var(--ink);max-height:min(72dvh,560px);overflow:auto;overscroll-behavior:contain;box-shadow:0 14px 44px rgba(10,14,25,.34),inset 0 0 0 1px color-mix(in srgb,var(--ink) 10%,transparent)}
   .tip-top{display:flex;align-items:center;gap:10px} .tip-top .body{flex:1;min-width:0} .tip-top b{font-size:14px} .toast.tip .tip-top .d{display:none}
   .tip-ok{width:28px;height:28px;border-radius:50%;background:var(--h);display:grid;place-items:center;flex:none} .tip-ok svg{width:17px;height:17px;fill:none;stroke:var(--onhue);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-  .toast.tip .tip-top button{color:var(--muted);font-size:14px;padding:0 6px;font-weight:500} .toast.tip .x{font-size:17px}
+  .toast.tip .tip-top button{color:var(--muted);font-size:14px;padding:0 6px;font-weight:500} .toast.response .x{flex:none;width:48px;height:48px;min-height:48px;padding:0;margin:-4px -4px -4px 0;border-radius:50%;background:var(--bg);color:var(--ink);font-size:19px}
   .tip-main{margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
   .tip-head{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);margin-bottom:8px} .tip-head span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tip-main h3,.tip-row h3{font-size:18px;line-height:1.25;margin:0 0 4px} .tip[data-type=science] h3{font-size:16px;line-height:1.3} .tip-main p,.tip-row p{font-weight:400;font-size:15px;line-height:1.4;margin:0} .tip-main .steps,.tip-row .steps{font-weight:400;font-size:15px;margin-top:8px}
@@ -409,7 +409,7 @@
 /* ---------------- constants ---------------- */
 const KEY="habitapp.v1";
 const SCHEMA_VERSION=1;      // data format this app writes (additive fields → no bump)
-const APP_VERSION="3.5.0";   // app build label (for diagnostics only)
+const APP_VERSION="3.5.1";   // app build label (for diagnostics only)
 
 /* ---------------- state ---------------- */
 let DB=null;
@@ -500,7 +500,7 @@ function load(){
   if(!Array.isArray(DB.app_versions_seen)) DB.app_versions_seen=[];
   if(!DB.app_versions_seen.includes(APP_VERSION)){
     try{
-      const bkKey=KEY+".pre_v3_5_0."+Date.now();
+      const bkKey=KEY+".pre_v3_5_1."+Date.now();
       localStorage.setItem(bkKey, raw);
       if(localStorage.getItem(bkKey)!==raw) throw new Error("copy differs from the original");
       DB.app_versions_seen.push(APP_VERSION);
@@ -775,7 +775,7 @@ function toggle(habit, dayISO){
   let tip=null;
   try{ tip=tipFor(habit,dayISO,before); }catch(err){ console.error("tip error",err&&err.message); }   // отметка важнее сообщения
   const ok=save(); render({keepHint:true});
-  if(ok) (tip?respondTip:(a,b,c,d,e)=>respond(a,c,"Отменить",e))(said, tip, habit, dayISO, ()=>{ if(isDayMarked(habit.id,dayISO)) toggle(habit,dayISO); });
+  if(ok){ if(tip) respondTip(said,tip,habit); else respond(said,habit); }   // отметку снимают повторным касанием привычки
 }
 
 /* Записать или исправить любое состояние дня. Прежние активные записи этого дня отменяются, но остаются в журнале. */
@@ -825,7 +825,8 @@ function respond(r, h, action, fn){
   const el=document.createElement("div"); el.className="toast response"; el.style.setProperty("--h",hue(h));
   el.innerHTML='<div class="body"><b></b><div class="d"></div></div><button type="button"></button>';
   el.querySelector("b").textContent=r.title; el.querySelector(".d").textContent=r.text;
-  const b=el.querySelector("button"); b.textContent=action; b.onclick=()=>{ el.remove(); fn(); };
+  const b=el.querySelector("button"); if(action){ b.textContent=action; b.onclick=()=>{ el.remove(); fn(); }; }
+  else{ b.className="x"; b.textContent="✕"; b.setAttribute("aria-label","Закрыть"); b.onclick=()=>el.remove(); }
   stack.appendChild(el); setTimeout(()=>el.remove(),6000);
 }
 
@@ -1651,7 +1652,6 @@ const TIP_HOLD=new Set(["R-DIARYGAP","R-CAFFEINE","R-WAKEFIX","S-0334","S-0333",
 const TIP_WEIGHT={recommendation:.35,practice:.35,analysis:.15,support:.3,science:.35,observation:0}, SUPPORT_PER_DAY=3;
 const MONTH_IN=["январе","феврале","марте","апреле","мае","июне","июле","августе","сентябре","октябре","ноябре","декабре"];
 function tips(){ return DB&&Array.isArray(DB.tips)?DB.tips:[]; }
-function tipSecret(t){ return !t.fact&&["sd","pe"].includes(topicOf(habitById(t.habit_id))); }   // на главном экране без подробностей
 /* Факты из записей. Они меняются каждый день, поэтому сообщение есть и тогда, когда новых советов нет. */
 const FACTS=[
  ["F-START","observation",(c,h,s)=>s.total<3&&{t:"Приложение учится на ваших отметках",x:"Примерно через неделю записей здесь появятся наблюдения и советы именно по этой привычке.",b:"Пока отметок: "+s.total+".",score:.9}],
@@ -1693,8 +1693,11 @@ function tipPool(h, moment){
   const fresh=k=>{ const main=k.finding_ids[0];
     return !spoken.some(t=>t.template_id===k.template_id&&t.habit_id!==h.id&&age(t)<3)&&!(main&&spoken.some(t=>t.finding===main&&(k.type==="science"||t.template_id!==k.template_id)&&age(t)<(k.type==="science"?TIP_KNOWN_DAYS:FINDING_DAYS)))&&(k.type!=="support"||calm); };
   const x=activeTrial(h.id);
-  recs().forEach(r=>{ if(r.habit_id===h.id&&OPEN_ST.includes(r.status)&&!r.closed_at&&!TIP_HOLD.has(r.template_id)&&!had(r.template_id,TEMPLATE_DAYS)&&fresh(r)) out.push({...r,rec_id:r.id,score:.8}); });
-  candidates(h.id).forEach(k=>{
+  const now=candidates(h.id);
+  recs().forEach(r=>{ if(r.habit_id!==h.id||!OPEN_ST.includes(r.status)||r.closed_at||TIP_HOLD.has(r.template_id)||had(r.template_id,TEMPLATE_DAYS)||!fresh(r)) return;
+    const k=["observation","analysis","support"].includes(r.type)?now.find(k=>k.template_id===r.template_id):r; if(!k) return;   // записи изменились: прежний текст уже неверен, берём свежий или пропускаем
+    out.push({...r,title:k.title,text:k.text,steps:k.steps,basis:k.basis,rec_id:r.id,score:.8}); });
+  now.forEach(k=>{
     if(TIP_HOLD.has(k.template_id)||had(k.template_id,TEMPLATE_DAYS)||out.some(o=>o.semantic_key===k.semantic_key)||!repeatCheck(k,true).ok) return;
     if(fresh(k)) out.push(k);
   });
@@ -1709,15 +1712,14 @@ function tipPool(h, moment){
   out.forEach(o=>{ if(!o.live) o.score+=TIP_WEIGHT[o.type]-.22*recent.filter(t=>t.type===o.type).length-(last&&last.type===o.type?.3:0); });
   return out.sort((a,b)=>b.score-a.score);
 }
-/* Каждая отметка приносит следующее сообщение. Прежнее остаётся, если личный текст ещё не открыт или нового нет. */
+/* Каждая отметка приносит следующее сообщение. Прежнее остаётся, если нового нет. */
 function tipFor(h, day, moment){
   const today=todayLocal(); if(!h||daysBetween(day,today)>1) return null;
   const mine=tips().filter(t=>t.habit_id===h.id&&t.day===today&&t.title&&!t.live), cur=mine[mine.length-1]||null;
-  if(cur&&!cur.seen) return cur;
+  if(cur&&!cur.seen){ cur.seen=true; return cur; }   // сообщение, скрытое прежней версией
   const pick=tipPool(h,moment)[0]; if(!pick) return cur;
   const {score,...p}=pick, t={id:"t"+uid(),at:nowISO(),day:today,habit_id:h.id,type:p.type,template_id:p.template_id,action:p.action,semantic_key:p.semantic_key,cause:p.cause,leads:p.leads||null,finding:p.finding_ids[0]||null,finding_ids:p.finding_ids,limit_ids:p.limit_ids||[],
     title:p.title,text:p.text||"",steps:p.steps||null,ask:p.ask||null,basis:p.basis,rec_id:p.rec_id||null,live:!!p.live,fact:!!p.fact,seen:true,answered:false};
-  if(tipSecret(t)) t.seen=false;                     // пока текст не открыт, он не считается показанным
   DB.tips=tips().filter(o=>daysBetween(o.day,today)<TIP_LOG_DAYS).map(o=>o.day===today||!o.title?o:{id:o.id,at:o.at,day:o.day,habit_id:o.habit_id,type:o.type,template_id:o.template_id,finding:o.finding,seen:o.seen});
   DB.tips.push(t); return t;
 }
@@ -1733,22 +1735,19 @@ function tipContent(t){ return '<h3>'+escHtml(t.title)+'</h3>'+(t.text?'<p>'+esc
 /* Одна строка об источнике. Полное описание работы есть в разделе «Рекомендации». */
 function tipSource(t){ const k=!t.fact&&KB[(t.finding_ids||[])[0]]; return k?'<p class="tip-src">'+escHtml(k.src.replace(/\s*doi:.*$/i,"").replace(/[.\s]+$/,""))+'. Надёжность: '+escHtml(k.conf)+'.</p>':""; }
 /* Карточка внизу экрана. Не двигает список, закрывается крестиком, следующей отметкой, прокруткой или сменой раздела. */
-function respondTip(said, t, h, day, undo){
+function respondTip(said, t, h){
   const stack=$("#toastStack"); stack.innerHTML=""; document.body.classList.add("has-tip");
   const el=document.createElement("div"); el.className="toast response tip"; el.style.setProperty("--h",hue(h)); const born=performance.now(), y0=window.scrollY;
-  el.innerHTML='<div class="tip-top"><span class="tip-ok" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div class="body"><b></b><div class="d"></div></div><button type="button" class="undo">Отменить</button><button type="button" class="x" aria-label="Закрыть">✕</button></div><div class="tip-main"></div>';
+  el.innerHTML='<div class="tip-top"><span class="tip-ok" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div class="body"><b></b><div class="d"></div></div><button type="button" class="x" aria-label="Закрыть">✕</button></div><div class="tip-main"></div>';
   el.querySelector(".body b").textContent=said.title; el.querySelector(".body .d").textContent=said.text;
   const close=()=>{ el.remove(); window.removeEventListener("scroll",onScroll); }, onScroll=()=>{ if(!el.isConnected||Math.abs(window.scrollY-y0)>140) close(); };
   window.addEventListener("scroll",onScroll,{passive:true});
   el.addEventListener("click",e=>{ if(performance.now()-born<250){ e.stopPropagation(); e.preventDefault(); } },true);   // второе касание по списку не должно попасть в новую карточку
-  el.querySelector(".x").onclick=close; el.querySelector(".undo").onclick=()=>{ close(); undo(); };
+  el.querySelector(".x").onclick=close;
   const main=el.querySelector(".tip-main");
-  const draw=t=>{
-    const hide=tipSecret(t)&&!t.seen; el.dataset.type=t.type; el.dataset.tip=t.template_id;
-    main.innerHTML='<div class="tip-head">'+typeTag(t)+'<span>'+escHtml(h.name)+'</span></div>'+(hide?'<h3>Есть сообщение</h3><p>Текст скрыт, чтобы его не увидели случайно.</p><div class="tip-act"><button type="button" class="primary show">Показать</button></div>':tipContent(t)+tipSource(t));
-    if(hide) main.querySelector(".show").onclick=()=>{ t.seen=true; save(); draw(t); };
-  };
-  draw(t); stack.appendChild(el);
+  el.dataset.type=t.type; el.dataset.tip=t.template_id;
+  main.innerHTML='<div class="tip-head">'+typeTag(t)+'<span>'+escHtml(h.name)+'</span></div>'+tipContent(t)+tipSource(t);
+  stack.appendChild(el);
 }
 /* «Рекомендации»: что приложение сказало сегодня после отметок. */
 function renderToday(){
