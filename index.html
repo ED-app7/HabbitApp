@@ -402,7 +402,7 @@
 /* ---------------- constants ---------------- */
 const KEY="habitapp.v1";
 const SCHEMA_VERSION=1;      // data format this app writes (additive fields → no bump)
-const APP_VERSION="3.4.0";   // app build label (for diagnostics only)
+const APP_VERSION="3.4.1";   // app build label (for diagnostics only)
 
 /* ---------------- state ---------------- */
 let DB=null;
@@ -493,7 +493,7 @@ function load(){
   if(!Array.isArray(DB.app_versions_seen)) DB.app_versions_seen=[];
   if(!DB.app_versions_seen.includes(APP_VERSION)){
     try{
-      const bkKey=KEY+".pre_v3_4_0."+Date.now();
+      const bkKey=KEY+".pre_v3_4_1."+Date.now();
       localStorage.setItem(bkKey, raw);
       if(localStorage.getItem(bkKey)!==raw) throw new Error("copy differs from the original");
       DB.app_versions_seen.push(APP_VERSION);
@@ -3030,6 +3030,15 @@ function closeWeek(habit, weekStart){
   return entry;
 }
 
+/* ---------------- постоянное хранение ----------------
+   Просим браузер не вытеснять данные при нехватке места. Отказ ничего не меняет. */
+async function keepData(){
+  try{
+    if(!DB || !DB.habits.length || !navigator.storage || !navigator.storage.persist) return;
+    if(!(await navigator.storage.persisted())) await navigator.storage.persist();
+  }catch(e){ /* хранилище работает и без этого */ }
+}
+
 /* ---------------- Service Worker ---------------- */
 function registerSW(){
   if(!("serviceWorker" in navigator)) return;
@@ -3100,7 +3109,7 @@ if(storageUsable){
 }
 render();
 if(pendingRecoveryMsg){ openRecoveryDialog(pendingRecoveryMsg); pendingRecoveryMsg=null; }
-registerSW(); arcCheck();
+registerSW(); arcCheck(); keepData();
 
 // expose minimal diagnostics for tests
 window.__HABITAPP__={APP_VERSION,SCHEMA_VERSION,
